@@ -20,8 +20,8 @@ package icyllis.modernui.mc.ui;
 
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.R;
-import icyllis.modernui.annotation.NonNull;
-import icyllis.modernui.annotation.Nullable;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.fragment.Fragment;
 import icyllis.modernui.fragment.FragmentContainerView;
@@ -56,7 +56,7 @@ public class CenterFragment2 extends Fragment {
     private static final int id_tab_container = 0x2002;
 
     @Override
-    public void onAttach(@NonNull Context context) {
+    public void onAttach(@Nonnull Context context) {
         super.onAttach(context);
         getParentFragmentManager().beginTransaction()
                 .setPrimaryNavigationFragment(this)
@@ -66,6 +66,12 @@ public class CenterFragment2 extends Fragment {
     @Override
     public void onCreate(@Nullable DataSet savedInstanceState) {
         super.onCreate(savedInstanceState);
+    }
+
+    @Override
+    public void onViewCreated(@Nonnull View view, @Nullable DataSet savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+
         var ft = getChildFragmentManager().beginTransaction();
         var args = getArguments();
         if (args != null && args.getBoolean("navigateToPreferences")) {
@@ -75,11 +81,11 @@ public class CenterFragment2 extends Fragment {
         }
         ft
                 .setReorderingAllowed(true)
-                .commit();
+                .commitNow();
     }
 
     @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+    public View onCreateView(@Nonnull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable DataSet savedInstanceState) {
         var value = new TypedValue();
         var theme = requireContext().getTheme();
@@ -217,9 +223,8 @@ public class CenterFragment2 extends Fragment {
                     }
                 }
                 if (ft != null) {
-                    ft.setTransition(FragmentTransaction.TRANSIT_FRAGMENT_OPEN)
-                            .setReorderingAllowed(true)
-                            .commit();
+                    ft.setReorderingAllowed(true)
+                            .commitNow();
                 }
             });
 
@@ -232,7 +237,7 @@ public class CenterFragment2 extends Fragment {
         {
             var tabContainer = new FragmentContainerView(getContext());
             tabContainer.setId(id_tab_container);
-            var params = new LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
+            var params = new LinearLayout.LayoutParams(0, MATCH_PARENT, 1);
             base.addView(tabContainer, params);
         }
 
@@ -282,4 +287,5 @@ public class CenterFragment2 extends Fragment {
 
         return button;
     }
+
 }

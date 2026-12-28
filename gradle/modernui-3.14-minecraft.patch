@@ -1,0 +1,205 @@
+diff --git a/base/build.gradle b/base/build.gradle
+index 2d1f49e0..0197f2b4 100644
+--- a/base/build.gradle
++++ b/base/build.gradle
+@@ -98,7 +98,3 @@ publishing {
+     }
+ }
+ 
+-signing {
+-    useGpgCmd()
+-    sign(publishing.publications["mavenJava"])
+-}
+\ No newline at end of file
+diff --git a/core/build.gradle b/core/build.gradle
+index 4af7d5e3..3125cd38 100644
+--- a/core/build.gradle
++++ b/core/build.gradle
+@@ -110,7 +110,3 @@ publishing {
+     }
+ }
+ 
+-signing {
+-    useGpgCmd()
+-    sign(publishing.publications["mavenJava"])
+-}
+\ No newline at end of file
+diff --git a/core/src/main/java/icyllis/modernui/core/Clipboard.java b/core/src/main/java/icyllis/modernui/core/Clipboard.java
+index fe9cc355..1b670d2b 100644
+--- a/core/src/main/java/icyllis/modernui/core/Clipboard.java
++++ b/core/src/main/java/icyllis/modernui/core/Clipboard.java
+@@ -22,10 +22,7 @@ import icyllis.modernui.annotation.MainThread;
+ import icyllis.modernui.text.TextUtils;
+ import org.jspecify.annotations.NonNull;
+ import org.jspecify.annotations.Nullable;
+-import org.lwjgl.glfw.GLFW;
+-import org.lwjgl.glfw.GLFWErrorCallback;
+-
+-import static org.lwjgl.system.MemoryUtil.NULL;
++import org.lwjgl.sdl.SDLClipboard;
+ 
+ /**
+  * A helper class to get/set clipboard text, methods are only expected
+@@ -41,9 +38,7 @@ public final class Clipboard {
+      */
+     @Nullable
+     public static String getText() {
+-        GLFWErrorCallback callback = GLFW.glfwSetErrorCallback(null);
+-        final String text = GLFW.glfwGetClipboardString(NULL);
+-        GLFW.glfwSetErrorCallback(callback);
++        final String text = SDLClipboard.SDL_GetClipboardText();
+         if (text == null) {
+             return null;
+         }
+@@ -56,6 +51,6 @@ public final class Clipboard {
+      * @param text the text to set, must be not null
+      */
+     public static void setText(@NonNull CharSequence text) {
+-        GLFW.glfwSetClipboardString(NULL, text);
++        SDLClipboard.SDL_SetClipboardText(text);
+     }
+ }
+diff --git a/core/src/main/java/icyllis/modernui/view/KeyEvent.java b/core/src/main/java/icyllis/modernui/view/KeyEvent.java
+index 90a90b81..95df10b1 100644
+--- a/core/src/main/java/icyllis/modernui/view/KeyEvent.java
++++ b/core/src/main/java/icyllis/modernui/view/KeyEvent.java
+@@ -21,7 +21,6 @@ package icyllis.modernui.view;
+ import icyllis.modernui.util.Pools;
+ import icyllis.modernui.util.SparseBooleanArray;
+ import org.jspecify.annotations.NonNull;
+-import org.lwjgl.glfw.GLFW;
+ import org.lwjgl.sdl.SDLKeycode;
+ import org.lwjgl.sdl.SDLScancode;
+ import org.lwjgl.system.Platform;
+@@ -400,11 +399,7 @@ public class KeyEvent extends InputEvent {
+      * @return the alphabetic character represented by the key
+      */
+     public final char getMappedChar() {
+-        String s = GLFW.glfwGetKeyName(mKeyCode, mScanCode);
+-        if (s != null && s.length() == 1) {
+-            return s.charAt(0);
+-        }
+-        return 0;
++        return Character.isBmpCodePoint(mUnicodeChar) ? (char) mUnicodeChar : 0;
+     }
+ 
+     /**
+diff --git a/core/src/main/java/icyllis/modernui/view/PointerIcon.java b/core/src/main/java/icyllis/modernui/view/PointerIcon.java
+index 1d8fe1ee..436112a4 100644
+--- a/core/src/main/java/icyllis/modernui/view/PointerIcon.java
++++ b/core/src/main/java/icyllis/modernui/view/PointerIcon.java
+@@ -42,21 +42,17 @@ public final class PointerIcon {
+ 
+     public static final int TYPE_TEXT = 1008;
+ 
+-    private static final PointerIcon DEFAULT_CURSOR = new PointerIcon(TYPE_DEFAULT, MemoryUtil.NULL);
+-    private static final PointerIcon TEXT_CURSOR;
+-    private static final PointerIcon HAND_CURSOR;
+-
+-    static {
+-        TEXT_CURSOR = new PointerIcon(TYPE_TEXT, GLFW.glfwCreateStandardCursor(GLFW.GLFW_IBEAM_CURSOR));
+-        HAND_CURSOR = new PointerIcon(TYPE_HAND, GLFW.glfwCreateStandardCursor(GLFW.GLFW_HAND_CURSOR));
+-    }
++    private static final PointerIcon DEFAULT_CURSOR = new PointerIcon(TYPE_DEFAULT, 0);
++    private static final PointerIcon TEXT_CURSOR = new PointerIcon(TYPE_TEXT, GLFW.GLFW_IBEAM_CURSOR);
++    private static final PointerIcon HAND_CURSOR = new PointerIcon(TYPE_HAND, GLFW.GLFW_HAND_CURSOR);
+ 
+     private final int mType;
+-    private final long mHandle;
++    private final int mGlfwShape;
++    private long mHandle;
+ 
+-    private PointerIcon(int type, long handle) {
++    private PointerIcon(int type, int glfwShape) {
+         mType = type;
+-        mHandle = handle;
++        mGlfwShape = glfwShape;
+     }
+ 
+     public int getType() {
+@@ -64,6 +60,10 @@ public final class PointerIcon {
+     }
+ 
+     public long getHandle() {
++        // Minecraft resolves the type through SDL; only the standalone GLFW backend needs a handle.
++        if (mGlfwShape != 0 && mHandle == MemoryUtil.NULL) {
++            mHandle = GLFW.glfwCreateStandardCursor(mGlfwShape);
++        }
+         return mHandle;
+     }
+ 
+diff --git a/core/src/main/java/icyllis/modernui/view/textinput/TextInputManager.java b/core/src/main/java/icyllis/modernui/view/textinput/TextInputManager.java
+index 0ec43854..fa06a470 100644
+--- a/core/src/main/java/icyllis/modernui/view/textinput/TextInputManager.java
++++ b/core/src/main/java/icyllis/modernui/view/textinput/TextInputManager.java
+@@ -185,7 +185,10 @@ public final class TextInputManager {
+         if (viewRoot == null) {
+             return;
+         }
+-        SDLKeyboard.SDL_StopTextInput(viewRoot.mStage.getWindow());
++        final long window = viewRoot.mStage.getWindow();
++        if (window != 0) {
++            SDLKeyboard.SDL_StopTextInput(window);
++        }
+     }
+ 
+     /**
+@@ -225,7 +228,10 @@ public final class TextInputManager {
+         if (mServedInputConnection != null) {
+             mServedInputConnection.finishComposingText();
+         }
+-        SDLKeyboard.SDL_ClearComposition(viewRoot.mStage.getWindow());
++        final long window = viewRoot.mStage.getWindow();
++        if (window != 0) {
++            SDLKeyboard.SDL_ClearComposition(window);
++        }
+         return true;
+     }
+ 
+@@ -316,6 +322,11 @@ public final class TextInputManager {
+             return true;
+         }
+ 
++        final long window = mCurViewRoot.mStage.getWindow();
++        if (window == 0) {
++            return true;
++        }
++
+         int props = SDLProperties.SDL_CreateProperties();
+         //TODO
+         /*SDLProperties.SDL_SetNumberProperty(
+@@ -324,8 +335,9 @@ public final class TextInputManager {
+ 
+         )*/
+         SDLKeyboard.SDL_StartTextInputWithProperties(
+-            mCurViewRoot.mStage.getWindow(), props
++            window, props
+         );
++        SDLProperties.SDL_DestroyProperties(props);
+         return true;
+     }
+ 
+@@ -344,6 +356,12 @@ public final class TextInputManager {
+             return;
+         }
+ 
++        assert mCurViewRoot != null;
++        final long window = mCurViewRoot.mStage.getWindow();
++        if (window == 0) {
++            return;
++        }
++
+         Matrix viewToScreenMatrix = new Matrix();
+         view.transformMatrixToGlobal(viewToScreenMatrix);
+ 
+@@ -360,9 +378,8 @@ public final class TextInputManager {
+                     .y(b.top)
+                     .w(b.width())
+                     .h(b.height());
+-            assert mCurViewRoot != null;
+             SDLKeyboard.SDL_SetTextInputArea(
+-                    mCurViewRoot.mStage.getWindow(),
++                    window,
+                     rect,
+                     Math.round(p[0] - b.left)
+             );

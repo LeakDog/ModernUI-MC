@@ -70,6 +70,9 @@ dependencies {
     shadow("dev.icyllis:modernui-core:${core_version}") {
         transitive = false
     }
+    shadow("dev.icyllis:modernui-base:${core_version}") {
+        transitive = false
+    }
     implementation("icyllis.modernui:ModernUI-Markflow:3.12.0") {
         exclude group: 'icyllis.modernui'
     }
@@ -79,6 +82,10 @@ dependencies {
 
     compileOnly("org.lwjgl:lwjgl-vulkan:3.4.1")
     testCompileOnly("org.lwjgl:lwjgl-vulkan:3.4.1")
+
+    // ModernUI's standalone classes still reference GLFW callback types.
+    runtimeOnly("org.lwjgl:lwjgl-glfw:${lwjgl_version}")
+    include("org.lwjgl:lwjgl-glfw:${lwjgl_version}")
 
     //implementation(forgeDependencies("com.vladsch.flexmark:flexmark:${flexmark_version}"))
 

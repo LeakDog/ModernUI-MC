@@ -18,13 +18,35 @@
 
 package icyllis.modernui.mc;
 
+import com.mojang.renderpearl.api.device.GpuDevice;
+import icyllis.arc3d.engine.ContextOptions;
 import icyllis.arc3d.engine.DriverBugWorkarounds;
+import icyllis.arc3d.engine.Engine;
+import icyllis.arc3d.engine.ImmediateContext;
+import icyllis.arc3d.granite.GraniteUtil;
+import icyllis.arc3d.opengl.GLUtil;
+import icyllis.arc3d.vulkan.VKUtil;
 import icyllis.modernui.ModernUI;
+import icyllis.modernui.R;
+import icyllis.modernui.core.Core;
 import icyllis.modernui.graphics.text.FontFamily;
+import icyllis.modernui.material.MaterialTheme;
+import icyllis.modernui.resources.AssetManager;
+import icyllis.modernui.resources.AssetPack;
+import icyllis.modernui.resources.ResourceId;
+import icyllis.modernui.resources.Resources;
+import icyllis.modernui.resources.ThemeKey;
+import icyllis.modernui.system.Arch;
+import icyllis.modernui.system.Looper;
 import icyllis.modernui.text.Typeface;
+import icyllis.modernui.util.DisplayMetrics;
 import icyllis.modernui.view.WindowManager;
+import icyllis.modernui.view.textinput.TextInputManager;
+import icyllis.modernui.widget.ToastManager;
 import net.minecraft.client.Minecraft;
 import org.apache.commons.lang3.StringUtils;
+import org.lwjgl.opengl.GL11C;
+import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -39,6 +61,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
@@ -171,6 +194,70 @@ public abstract class ModernUIClient extends ModernUI {
             }
         }
         return null;
+    }
+
+    /**
+     * Create the Arc3D context on top of the device Minecraft already created, called
+     * from each loader's {@code MixinRenderSystem} at the tail of
+     * {@code RenderSystem.initRenderer}.
+     */
+    public static void initArc3DEngine(@Nonnull GpuDevice device) {
+        // The game's main thread is also its render thread. It hosts ModernUI's main looper,
+        // which ModernUI 3.14 needs for main thread work (e.g. clipboard), but never loops:
+        // pending messages are drained once per frame, see drainMainLooper().
+        if (Arch.getMainThread() == null) {
+            Looper.prepare();
+            Arch.setMainThread();
+        }
+        ContextOptions options = new ContextOptions();
+        options.mLogger = LoggerFactory.getLogger("Arc3D");
+        options.mDepthClipNegativeOneToOne = false;
+        String value = getBootstrapProperty(BOOTSTRAP_USE_STAGING_BUFFERS_IN_OPENGL);
+        if (value != null) {
+            options.mUseStagingBuffers = Boolean.parseBoolean(value);
+        }
+        value = getBootstrapProperty(BOOTSTRAP_ALLOW_SPIRV_IN_OPENGL);
+        if (value != null) {
+            options.mAllowGLSPIRV = Boolean.parseBoolean(value);
+        }
+        options.mDriverBugWorkarounds = getGpuDriverBugWorkarounds();
+        String backendName = device.getDeviceInfo().backendName();
+        // ModernUI 3.14 no longer creates the context itself, the host creates it and
+        // registers this thread as the render thread
+        final ImmediateContext context = switch (backendName) {
+            case "OpenGL" -> GLUtil.makeOpenGL(options);
+            case "Vulkan" -> VKUtil.makeVulkan(VanillaVulkanIntegration.wrapContext(), options);
+            default -> throw new UnsupportedOperationException("Unknown GPU backend " + backendName);
+        };
+        if (context == null) {
+            throw new IllegalStateException("Failed to create " + backendName + " device");
+        }
+        if (!GraniteUtil.init(context)) {
+            context.unref();
+            throw new IllegalStateException("Failed to initialize Granite renderer on " + backendName);
+        }
+        Arch.setRenderThread(context);
+        if (context.getBackend() == Engine.BackendApi.kOpenGL) {
+            LOGGER.info(MARKER, "OpenGL vendor: {}", GL11C.glGetString(GL11C.GL_VENDOR));
+            LOGGER.info(MARKER, "OpenGL renderer: {}", GL11C.glGetString(GL11C.GL_RENDERER));
+            LOGGER.info(MARKER, "OpenGL version: {}", GL11C.glGetString(GL11C.GL_VERSION));
+        }
+        StringBuilder sb = new StringBuilder("\n");
+        context.getCaps().dump(sb, false);
+        LOGGER.info(MARKER, "{} caps: {}", backendName, sb);
+    }
+
+    /**
+     * Run the messages posted to ModernUI's main thread, called once per frame on the
+     * game's main thread. Never blocks.
+     */
+    public static void drainMainLooper() {
+        final Looper looper = Arch.getMainLooper();
+        if (looper != null && looper.isCurrentThread()) {
+            //noinspection StatementWithEmptyBody
+            while (Looper.poll(looper, false))
+                ;
+        }
     }
 
     public static void loadFonts(String first,
@@ -354,6 +441,8 @@ public abstract class ModernUIClient extends ModernUI {
             if (mTypeface == null) {
                 assert mFirstFontFamily == null;
                 mTypeface = loadTypefaceInternal(this::setFirstFontFamily, true);
+                // since 3.14, views take the default typeface rather than asking ModernUI
+                Typeface.setDefault(mTypeface);
                 LOGGER.info(MARKER, "Loaded typeface: {}", mTypeface);
             }
         }
@@ -365,6 +454,7 @@ public abstract class ModernUIClient extends ModernUI {
             boolean firstLoad = mTypeface == null;
             mFirstFontFamily = null;
             mTypeface = loadTypefaceInternal(this::setFirstFontFamily, firstLoad);
+            Typeface.setDefault(mTypeface);
             LOGGER.info(MARKER, "{} typeface: {}", firstLoad ? "Loaded" : "Reloaded", mTypeface);
         }
     }
@@ -413,8 +503,183 @@ public abstract class ModernUIClient extends ModernUI {
         mFirstFontFamily = firstFontFamily;
     }
 
+    /// System Services \\\
+
+    // ModernUI 3.14 views look up their window manager, toast manager and text input manager
+    // from the Context, which ends at this instance. It is never attached to a WindowStage,
+    // so its base context is null and the services are provided here instead.
+
+    private volatile ToastManager mToastManager;
+    private volatile TextInputManager mTextInputManager;
+
     @Override
-    public WindowManager getWindowManager() {
-        return UIManager.getInstance().getDecorView();
+    public Object getSystemService(@Nonnull String name) {
+        return switch (name) {
+            // popup windows are children of the decor
+            case WINDOW_SERVICE -> UIManager.getInstance().getDecorView();
+            case TOAST_SERVICE -> getToastManager();
+            case TEXT_INPUT_SERVICE -> getTextInputManager();
+            default -> null;
+        };
+    }
+
+    private ToastManager getToastManager() {
+        ToastManager toastManager = mToastManager;
+        if (toastManager == null) {
+            synchronized (this) {
+                toastManager = mToastManager;
+                if (toastManager == null) {
+                    WindowManager windowManager = UIManager.getInstance().getDecorView();
+                    mToastManager = toastManager = new ToastManager(this, windowManager);
+                }
+            }
+        }
+        return toastManager;
+    }
+
+    private TextInputManager getTextInputManager() {
+        TextInputManager textInputManager = mTextInputManager;
+        if (textInputManager == null) {
+            synchronized (this) {
+                textInputManager = mTextInputManager;
+                if (textInputManager == null) {
+                    // the stage has no SDL window, so this never starts SDL text input itself
+                    mTextInputManager = textInputManager = new TextInputManager();
+                }
+            }
+        }
+        return textInputManager;
+    }
+
+    /// Resources \\\
+
+    // ModernUI 3.14 made Resources and Theme immutable and no longer provides them from
+    // ModernUI itself, so the mod owns them: a new Resources is built when the asset packs
+    // or the density change, and the theme is derived again from its key for that Resources.
+
+    private final Object mResourcesLock = new Object();
+    // guarded by mResourcesLock
+    private final DisplayMetrics mDisplayMetrics = new DisplayMetrics();
+    private List<AssetPack> mModAssetPacks = List.of();
+    private ThemeKey mThemeKey;
+    private volatile Resources mResources;
+    private volatile Resources.Theme mTheme;
+
+    {
+        mDisplayMetrics.setToDefaults();
+    }
+
+    @Nonnull
+    @Override
+    public Resources getResources() {
+        Resources resources = mResources;
+        if (resources == null) {
+            synchronized (mResourcesLock) {
+                resources = mResources;
+                if (resources == null) {
+                    resources = buildResourcesLocked(null);
+                    mResources = resources;
+                }
+            }
+        }
+        return resources;
+    }
+
+    @Nonnull
+    @Override
+    public Resources.Theme getTheme() {
+        final Resources resources = getResources();
+        Resources.Theme theme = mTheme;
+        if (theme == null || theme.getResources() != resources) {
+            synchronized (mResourcesLock) {
+                theme = mTheme;
+                if (theme == null || theme.getResources() != resources) {
+                    if (mThemeKey == null) {
+                        mThemeKey = new ThemeKey.Builder()
+                                .append(R.style.Theme_Material3_Light, true)
+                                .build();
+                    }
+                    theme = resources.newTheme(mThemeKey);
+                    mTheme = theme;
+                }
+            }
+        }
+        return theme;
+    }
+
+    @Override
+    public void setTheme(@Nullable ResourceId resId) {
+        setThemeKey(new ThemeKey.Builder()
+                .append(Objects.requireNonNullElse(resId, R.style.Theme_Material3_Light), true)
+                .build());
+    }
+
+    /**
+     * Replace the theme, styles later in the key take precedence.
+     */
+    public void setThemeKey(@Nonnull ThemeKey key) {
+        synchronized (mResourcesLock) {
+            mThemeKey = key;
+            mTheme = null;
+        }
+    }
+
+    /**
+     * @return true if the style exists in the current resources
+     */
+    public boolean hasStyle(@Nonnull ResourceId resId) {
+        return getResources().getAssetManager().getBag(resId) != null;
+    }
+
+    /**
+     * Update the display metrics. A change of the window size alone keeps the resources,
+     * anything else (density, font scale) builds new resources.
+     */
+    public void updateDisplayMetrics(@Nonnull DisplayMetrics metrics) {
+        synchronized (mResourcesLock) {
+            final boolean sizeOnly = mDisplayMetrics.density == metrics.density &&
+                    mDisplayMetrics.densityDpi == metrics.densityDpi &&
+                    mDisplayMetrics.scaledDensity == metrics.scaledDensity &&
+                    mDisplayMetrics.xdpi == metrics.xdpi &&
+                    mDisplayMetrics.ydpi == metrics.ydpi;
+            mDisplayMetrics.setTo(metrics);
+            final Resources resources = mResources;
+            if (resources == null) {
+                return;
+            }
+            if (sizeOnly) {
+                resources.updateDisplaySize(metrics.widthPixels, metrics.heightPixels);
+            } else {
+                mResources = buildResourcesLocked(resources.getAssetManager());
+                mTheme = null;
+            }
+        }
+    }
+
+    /**
+     * Replace the asset packs provided by mods, see {@link MuiModApi.OnUpdateLoaderListener}.
+     */
+    public void setModAssetPacks(@Nonnull List<AssetPack> packs) {
+        synchronized (mResourcesLock) {
+            mModAssetPacks = List.copyOf(packs);
+            if (mResources != null) {
+                mResources = buildResourcesLocked(null);
+                mTheme = null;
+            }
+        }
+    }
+
+    // reuse the asset manager if only the metrics change
+    @Nonnull
+    private Resources buildResourcesLocked(@Nullable AssetManager assetManager) {
+        if (assetManager == null) {
+            var builder = new AssetManager.Builder()
+                    .addAssetPack(MaterialTheme.getAssetPack());
+            for (AssetPack pack : mModAssetPacks) {
+                builder.addAssetPack(pack);
+            }
+            assetManager = builder.build();
+        }
+        return new Resources(assetManager, mDisplayMetrics);
     }
 }

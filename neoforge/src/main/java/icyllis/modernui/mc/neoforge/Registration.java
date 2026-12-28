@@ -18,12 +18,13 @@
 
 package icyllis.modernui.mc.neoforge;
 
+import icyllis.modernui.system.Arch;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.core.Core;
-import icyllis.modernui.core.Handler;
+import icyllis.modernui.system.Handler;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.mc.*;
 import icyllis.modernui.mc.mixin.AccessOptions;
@@ -174,7 +175,7 @@ final class Registration {
             Image.setLegacyFactory(ImageStore.getInstance());
             event.addListener(ModernUIMod.location("resources"), ResourcesStore.getInstance());
             event.addListener(ModernUIMod.location("client"), (ResourceManagerReloadListener) manager -> {
-                Handler handler = Core.getUiHandlerAsync();
+                Handler handler = Arch.getUiHandlerAsync();
                 // FML may throw ex, so it can be null
                 if (handler != null) {
                     // Call in lambda, not in creating the lambda
@@ -199,10 +200,10 @@ final class Registration {
                     new KeyMapping.Category(ModernUIMod.location("keybind"));
             UIManagerForge.OPEN_CENTER_KEY = new KeyMapping(
                     "key.modernui.openCenter", KeyConflictContext.UNIVERSAL, KeyModifier.CONTROL_OR_COMMAND,
-                    InputConstants.Type.KEYSYM, InputConstants.KEY_K, UIManagerForge.KEYBIND_CATEGORY);
+                    InputConstants.Type.KEYBOARD, InputConstants.KEY_K, UIManagerForge.KEYBIND_CATEGORY);
             UIManagerForge.ZOOM_KEY = new KeyMapping(
                     "key.modernui.zoom", KeyConflictContext.IN_GAME, KeyModifier.NONE,
-                    InputConstants.Type.KEYSYM, InputConstants.KEY_C, UIManagerForge.KEYBIND_CATEGORY);
+                    InputConstants.Type.KEYBOARD, InputConstants.KEY_C, UIManagerForge.KEYBIND_CATEGORY);
 
             event.registerCategory(UIManagerForge.KEYBIND_CATEGORY);
             event.register(UIManagerForge.OPEN_CENTER_KEY);

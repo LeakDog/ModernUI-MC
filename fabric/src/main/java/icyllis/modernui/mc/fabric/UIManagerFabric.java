@@ -18,6 +18,8 @@
 
 package icyllis.modernui.mc.fabric;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import icyllis.modernui.system.Arch;
 import icyllis.modernui.annotation.MainThread;
 import icyllis.modernui.annotation.RenderThread;
 import icyllis.modernui.core.Core;
@@ -36,7 +38,6 @@ import org.jetbrains.annotations.Nullable;
 import javax.annotation.Nonnull;
 
 import static icyllis.modernui.mc.ModernUIMod.LOGGER;
-import static org.lwjgl.glfw.GLFW.*;
 
 @ApiStatus.Internal
 public final class UIManagerFabric extends UIManager {
@@ -53,7 +54,7 @@ public final class UIManagerFabric extends UIManager {
 
     @RenderThread
     public static void initialize() {
-        Core.checkRenderThread();
+        Arch.checkRenderThread();
         assert sInstance == null;
         sInstance = new UIManagerFabric();
         LOGGER.info(MARKER, "UI manager initialized");
@@ -69,7 +70,7 @@ public final class UIManagerFabric extends UIManager {
         if (!minecraft.isSameThread()) {
             throw new IllegalStateException("Not called from main thread");
         }
-        minecraft.setScreen(new SimpleScreen(fragment, null, null, CommonComponents.EMPTY));
+        minecraft.gui.setScreen(new SimpleScreen(fragment, null, null, CommonComponents.EMPTY));
     }
 
     @Override
@@ -83,7 +84,7 @@ public final class UIManagerFabric extends UIManager {
                 onHoverMove(false);
             }
             // for non-mui screens
-            if (mScreen == null && minecraft.screen == null) {
+            if (mScreen == null && minecraft.gui.screen() == null) {
                 //mTicks = 0;
                 mElapsedTimeMillis = 0;
             }
@@ -93,11 +94,10 @@ public final class UIManagerFabric extends UIManager {
 
     @Override
     protected void onPreKeyInput(int action, KeyEvent event) {
-        if (action == GLFW_PRESS) {
-            if (minecraft.screen == null ||
-                    minecraft.screen.shouldCloseOnEsc() ||
-                    minecraft.screen instanceof TitleScreen) {
-                if (event.hasControlDownWithQuirk() && OPEN_CENTER_KEY.matches(event)) {
+        if (action == InputConstants.PRESS) {
+            Screen screen = minecraft.gui.screen();
+            if (screen == null || screen instanceof TitleScreen) {
+                if (OPEN_CENTER_KEY.matches(event)) {
                     open(new CenterFragment2());
                     return;
                 }

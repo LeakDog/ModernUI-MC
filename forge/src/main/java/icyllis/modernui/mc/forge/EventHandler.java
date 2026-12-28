@@ -18,10 +18,12 @@
 
 package icyllis.modernui.mc.forge;
 
+import icyllis.modernui.mc.ModernUIClient;
+import icyllis.modernui.system.Arch;
 import com.mojang.blaze3d.platform.InputConstants;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.core.Core;
-import icyllis.modernui.core.Handler;
+import icyllis.modernui.system.Handler;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.mc.FontResourceManager;
 import icyllis.modernui.mc.ImageStore;
@@ -161,13 +163,13 @@ final class EventHandler {
 
         @SubscribeEvent
         static void onRenderTick(@Nonnull TickEvent.RenderTickEvent.Pre event) {
-            Core.flushMainCalls();
+            ModernUIClient.drainMainLooper();
             StillAlive.tick();
         }
 
         @SubscribeEvent
         static void onRenderTick(@Nonnull TickEvent.RenderTickEvent.Post event) {
-            Core.flushMainCalls();
+            ModernUIClient.drainMainLooper();
             StillAlive.tick();
         }
 
@@ -178,7 +180,7 @@ final class EventHandler {
             Image.setLegacyFactory(ImageStore.getInstance());
             event.registerReloadListener(ResourcesStore.getInstance());
             event.registerReloadListener((ResourceManagerReloadListener) manager -> {
-                Handler handler = Core.getUiHandlerAsync();
+                Handler handler = Arch.getUiHandlerAsync();
                 // FML may throw ex, so it can be null
                 if (handler != null) {
                     // Call in lambda, not in creating the lambda
@@ -203,10 +205,10 @@ final class EventHandler {
                     ModernUIMod.location("keybind"));
             UIManagerForge.OPEN_CENTER_KEY = new KeyMapping(
                     "key.modernui.openCenter", KeyConflictContext.UNIVERSAL, KeyModifier.CONTROL,
-                    InputConstants.Type.KEYSYM, InputConstants.KEY_K, UIManagerForge.KEYBIND_CATEGORY, 0);
+                    InputConstants.Type.KEYBOARD, InputConstants.KEY_K, UIManagerForge.KEYBIND_CATEGORY, 0);
             UIManagerForge.ZOOM_KEY = new KeyMapping(
                     "key.modernui.zoom", KeyConflictContext.IN_GAME, KeyModifier.NONE,
-                    InputConstants.Type.KEYSYM, InputConstants.KEY_C, UIManagerForge.KEYBIND_CATEGORY, 0);
+                    InputConstants.Type.KEYBOARD, InputConstants.KEY_C, UIManagerForge.KEYBIND_CATEGORY, 0);
 
             event.register(UIManagerForge.OPEN_CENTER_KEY);
             event.register(UIManagerForge.ZOOM_KEY);

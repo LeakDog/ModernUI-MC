@@ -1,25 +1,28 @@
-#version 150
+#version 330
+#extension GL_ARB_separate_shader_objects : require
 // This file is part of Modern UI.
 // Copyright (C) 2024 BloCamLimb.
 // Licensed under LGPL-3.0-or-later.
 
-#moj_import <minecraft:dynamictransforms.glsl>
-#moj_import <minecraft:projection.glsl>
+#include <minecraft:dynamictransforms.glsl>
+#include <minecraft:projection.glsl>
 
+// written by DynamicGpuData.writeTransform, so this must follow the memory layout of
+// DynamicTransforms: ModelViewMat, TextureMat, ColorModulator, ModelOffset (26.3 order)
 layout(std140) uniform ModernTooltip {
     mat4 u_LocalMat;
-    vec4 u_PushData0;
-    vec3 u_PushData1;
     vec4 u_PushData2;
     vec4 u_PushData3;
     vec4 u_PushData4;
     vec4 u_PushData5;
+    vec4 u_PushData0;
+    vec3 u_PushData1;
 };
 
-in vec3 Position;
-in vec4 Color;
+layout(location = 0) in vec3 Position;
+layout(location = 1) in vec4 Color;
 
-out vec2 f_Position;
+layout(location = 0) out vec2 f_Position;
 
 void main() {
     f_Position = Position.xy;

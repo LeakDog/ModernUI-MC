@@ -18,6 +18,7 @@
 
 package icyllis.modernui.mc.neoforge;
 
+import icyllis.modernui.mc.ModernUIClient;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.core.Core;
 import icyllis.modernui.mc.ModernUIMod;
@@ -144,13 +145,13 @@ final class EventHandler {
 
         @SubscribeEvent
         static void onRenderFramePre(@Nonnull RenderFrameEvent.Pre event) {
-            Core.flushMainCalls();
+            ModernUIClient.drainMainLooper();
             StillAlive.tick();
         }
 
         @SubscribeEvent
         static void onRenderFramePost(@Nonnull RenderFrameEvent.Post event) {
-            Core.flushMainCalls();
+            ModernUIClient.drainMainLooper();
             StillAlive.tick();
         }
 

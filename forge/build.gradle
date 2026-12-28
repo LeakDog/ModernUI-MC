@@ -37,6 +37,26 @@ loom {
 }
 
 repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                url 'https://repo.codemc.io/repository/relativitymc/'
+            }
+        }
+        filter {
+            includeModule 'org.relativitymc', 'forge-bootstrap-loom'
+        }
+    }
+    exclusiveContent {
+        forRepository {
+            maven {
+                url 'https://maven.minecraftforge.net/'
+            }
+        }
+        filter {
+            includeModule 'net.minecraftforge', 'mergetool'
+        }
+    }
     maven {
         url 'https://maven.minecraftforge.net/'
     }
@@ -71,11 +91,9 @@ dependencies {
 
     implementation project(':common')
 
-    ["dev.icyllis:arc3d-compiler"].each {
-        implementation(it + ":${arc3d_version}")
-        include(it + ":${arc3d_version}")
-    }
-    ["dev.icyllis:arc3d-core",
+    // Forge resolves nested JARs as modules; the compiler requires the shaded Arc3D core.
+    ["dev.icyllis:arc3d-compiler",
+     "dev.icyllis:arc3d-core",
      "dev.icyllis:arc3d-sketch",
      "dev.icyllis:arc3d-engine",
      "dev.icyllis:arc3d-granite",
@@ -90,6 +108,9 @@ dependencies {
     shadow("dev.icyllis:modernui-core:${core_version}") {
         transitive = false
     }
+    shadow("dev.icyllis:modernui-base:${core_version}") {
+        transitive = false
+    }
     implementation("icyllis.modernui:ModernUI-Markflow:3.12.0") {
         exclude group: 'icyllis.modernui'
     }
@@ -99,6 +120,10 @@ dependencies {
 
     compileOnly("org.lwjgl:lwjgl-vulkan:3.4.1")
     testCompileOnly("org.lwjgl:lwjgl-vulkan:3.4.1")
+
+    // ModernUI's standalone classes still reference GLFW callback types.
+    runtimeOnly("org.lwjgl:lwjgl-glfw:${lwjgl_version}")
+    include("org.lwjgl:lwjgl-glfw:${lwjgl_version}")
 
     testImplementation 'org.openjdk.jmh:jmh-core:1.35'
     testAnnotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.35'
@@ -142,6 +167,16 @@ dependencies {
 
 tasks.withType(JavaCompile).configureEach {
     source(project(":common").sourceSets.main.allSource)
+}
+
+sourceSets.main.java {
+    // standalone test game on its own GLFW window, the game has no GLFW since 26.3
+    exclude 'icyllis/modernui/mc/testforge/game/BejeweledTwist.java'
+}
+
+sourceSets.test.java {
+    // standalone harness built on the Core window/context lifecycle that ModernUI 3.14 removed
+    exclude 'icyllis/modernui/mc/testforge/TestMain.java'
 }
 
 tasks.withType(Javadoc).configureEach {

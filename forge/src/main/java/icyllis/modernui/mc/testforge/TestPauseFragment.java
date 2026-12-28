@@ -23,7 +23,7 @@ import com.ibm.icu.text.SimpleDateFormat;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.R;
 import icyllis.modernui.animation.*;
-import icyllis.modernui.annotation.NonNull;
+import javax.annotation.Nonnull;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.fragment.Fragment;
 import icyllis.modernui.graphics.*;
@@ -35,6 +35,8 @@ import icyllis.modernui.text.*;
 import icyllis.modernui.text.style.ForegroundColorSpan;
 import icyllis.modernui.util.*;
 import icyllis.modernui.view.*;
+import icyllis.modernui.view.Gravity;
+import icyllis.modernui.view.LayoutTransition;
 import icyllis.modernui.widget.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -54,7 +56,7 @@ public class TestPauseFragment extends Fragment {
 
     @Nullable
     @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+    public View onCreateView(@Nonnull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable DataSet savedInstanceState) {
         var content = new LinearLayout(getContext());
         content.setOrientation(LinearLayout.VERTICAL);
@@ -339,9 +341,9 @@ public class TestPauseFragment extends Fragment {
                     mBoxAnimator.start();
                 }
             });
-            mBoxAnimator = ObjectAnimator.ofInt(mBoxPaint, new IntProperty<>("boxAlpha") {
+            mBoxAnimator = ObjectAnimator.ofFloat(mBoxPaint, new FloatProperty<>("boxAlpha") {
                 @Override
-                public void setValue(@Nonnull Paint object, int value) {
+                public void setValue(@Nonnull Paint object, float value) {
                     object.setAlpha(value);
                     if (value > 0) {
                         mItemView.setVisibility(View.VISIBLE);
@@ -350,11 +352,11 @@ public class TestPauseFragment extends Fragment {
                 }
 
                 @Override
-                public Integer get(@Nonnull Paint object) {
-                    return object.getAlpha();
+                public Float get(@Nonnull Paint object) {
+                    return object.getAlphaF();
                 }
-            }, 0, 128);
-            mRodAnimator.setInterpolator(TimeInterpolator.LINEAR);
+            }, 0, 128 / 255f);
+            mBoxAnimator.setInterpolator(TimeInterpolator.LINEAR);
             mBoxAnimator.setDuration(400);
             mBoxPaint.setRGBA(64, 64, 64, 0);
             {
@@ -414,7 +416,7 @@ public class TestPauseFragment extends Fragment {
             float centerX = getWidth() / 2f;
             float centerY = getHeight() / 2f;
 
-            int boxAlpha = mBoxPaint.getAlpha();
+            float boxAlpha = mBoxPaint.getAlphaF();
 
             float px1l = centerX - (15 / 64f) * mSize;
             float py1 = centerY + (8 / 64f) * mSize;

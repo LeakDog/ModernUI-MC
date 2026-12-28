@@ -19,9 +19,9 @@
 package icyllis.modernui.mc.neoforge;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import icyllis.modernui.mc.ModernUIMod;
 import icyllis.modernui.mc.MuiModApi;
 import net.minecraft.client.KeyMapping;
@@ -47,7 +47,7 @@ public final class MuiForgeApi extends MuiModApi {
 
     @Override
     public void loadEffect(GameRenderer gr, Identifier effect) {
-        gr.setPostEffect(effect);
+        gr.setSpectatedEntityPostEffect(effect);
     }
 
     /*@Override

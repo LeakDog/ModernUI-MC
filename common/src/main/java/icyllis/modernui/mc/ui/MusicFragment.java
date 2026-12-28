@@ -20,8 +20,8 @@ package icyllis.modernui.mc.ui;
 
 import icyllis.modernui.R;
 import icyllis.modernui.animation.AnimationUtils;
-import icyllis.modernui.annotation.NonNull;
-import icyllis.modernui.annotation.Nullable;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import icyllis.modernui.audio.FFT;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.core.Core;
@@ -32,6 +32,7 @@ import icyllis.modernui.mc.MusicPlayer;
 import icyllis.modernui.resources.TypedValue;
 import icyllis.modernui.util.DataSet;
 import icyllis.modernui.view.*;
+import icyllis.modernui.view.Gravity;
 import icyllis.modernui.widget.*;
 
 import java.nio.file.Path;
@@ -52,7 +53,7 @@ public class MusicFragment extends Fragment {
     private SeekBar mVolumeBar;
 
     @Override
-    public void onAttach(@NonNull Context context) {
+    public void onAttach(@Nonnull Context context) {
         super.onAttach(context);
         mMusicPlayer = MusicPlayer.getInstance();
         mMusicPlayer.setOnTrackLoadCallback(track -> {
@@ -79,7 +80,7 @@ public class MusicFragment extends Fragment {
     }
 
     @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+    public View onCreateView(@Nonnull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable DataSet savedInstanceState) {
         var context = requireContext();
         var content = new LinearLayout(context);
@@ -110,12 +111,11 @@ public class MusicFragment extends Fragment {
 
                 {
                     var button = new Button(context, null, R.attr.borderlessButtonStyle);
-                    button.setOnClickListener(v -> {
-                        String path = MusicPlayer.openDialogGet();
+                    button.setOnClickListener(v -> MusicPlayer.openDialog(Core.getUiThreadExecutor(), path -> {
                         if (path != null) {
                             mMusicPlayer.replaceTrack(Path.of(path));
                         }
-                    });
+                    }));
                     var trackName = mMusicPlayer.getTrackName();
                     button.setText(Objects.requireNonNullElse(trackName, "Play A Music!"));
                     button.setMinWidth(button.dp(200));
@@ -458,7 +458,7 @@ public class MusicFragment extends Fragment {
         }
 
         @Override
-        public void draw(@NonNull Canvas canvas) {
+        public void draw(@Nonnull Canvas canvas) {
             var b = getBounds();
 
             int contentCenter = (mBandWidth * AMPLITUDE_LENGTH + mBandGap * (AMPLITUDE_LENGTH - 1)) / 2;
@@ -543,7 +543,7 @@ public class MusicFragment extends Fragment {
         }
 
         @Override
-        public boolean getPadding(@NonNull Rect padding) {
+        public boolean getPadding(@Nonnull Rect padding) {
             int pad = mBandWidth;
             padding.set(pad, pad, pad, pad);
             return true;

@@ -18,9 +18,8 @@
 
 package icyllis.modernui.mc;
 
+import icyllis.modernui.system.Parcel;
 import icyllis.modernui.util.*;
-import io.netty.buffer.ByteBufInputStream;
-import io.netty.buffer.ByteBufOutputStream;
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.EncoderException;
 import it.unimi.dsi.fastutil.bytes.ByteArrayList;
@@ -54,10 +53,19 @@ public final class BinaryDataUtils {
      */
     @Nonnull
     public static FriendlyByteBuf writeDataSet(@Nonnull FriendlyByteBuf buf, @Nullable DataSet source) {
-        try (var p = new IOStreamParcel(null, new ByteBufOutputStream(buf))) {
+        // Parcel is an off-heap buffer since 3.14, encode into it and copy the bytes out
+        final Parcel p = new Parcel();
+        try {
             p.writeDataSet(source);
+            final int size = p.position();
+            final byte[] bytes = new byte[size];
+            p.position(0);
+            p.readBytes(bytes);
+            buf.writeBytes(bytes);
         } catch (Exception e) {
             throw new EncoderException(e);
+        } finally {
+            p.freeData();
         }
         return buf;
     }
@@ -70,10 +78,22 @@ public final class BinaryDataUtils {
      */
     @Nullable
     public static DataSet readDataSet(@Nonnull FriendlyByteBuf buf, @Nullable ClassLoader loader) {
-        try (var p = new IOStreamParcel(new ByteBufInputStream(buf), null)) {
-            return p.readDataSet(loader);
+        // copy what is readable, decode one data set, then consume exactly the bytes it used
+        final Parcel p = new Parcel();
+        try {
+            final int size = buf.readableBytes();
+            final byte[] bytes = new byte[size];
+            buf.getBytes(buf.readerIndex(), bytes);
+            p.writeBytes(bytes);
+            p.position(0);
+            p.limit(size);
+            final DataSet result = p.readDataSet(loader);
+            buf.skipBytes(p.position());
+            return result;
         } catch (Exception e) {
             throw new DecoderException(e);
+        } finally {
+            p.freeData();
         }
     }
 

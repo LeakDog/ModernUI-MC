@@ -18,12 +18,11 @@
 
 package icyllis.modernui.mc;
 
-import icyllis.modernui.annotation.Nullable;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import icyllis.modernui.audio.*;
 import icyllis.modernui.core.Core;
-import org.lwjgl.PointerBuffer;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
+import icyllis.modernui.resources.ResourceUtils;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -31,6 +30,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 public class MusicPlayer {
@@ -61,15 +61,12 @@ public class MusicPlayer {
     private MusicPlayer() {
     }
 
-    public static String openDialogGet() {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            PointerBuffer filters = stack.mallocPointer(1);
-            stack.nUTF8("*.ogg", true);
-            filters.put(stack.getPointerAddress());
-            filters.rewind();
-            return TinyFileDialogs.tinyfd_openFileDialog(null, null,
-                    filters, "Ogg Vorbis (*.ogg)", false);
-        }
+    /**
+     * Ask the player for an Ogg Vorbis file, the path is delivered to the executor,
+     * or null if the dialog was canceled.
+     */
+    public static void openDialog(@Nonnull Executor executor, @Nonnull Consumer<String> callback) {
+        FileDialogs.openFile("Ogg Vorbis (*.ogg)", "ogg", executor, callback);
     }
 
     public void clearTrack() {
@@ -84,7 +81,7 @@ public class MusicPlayer {
         clearTrack();
         CompletableFuture.supplyAsync(() -> {
             try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
-                ByteBuffer nativeEncodedData = Core.readIntoNativeBuffer(channel).flip();
+                ByteBuffer nativeEncodedData = ResourceUtils.readIntoNativeBuffer(channel).flip();
                 VorbisPullDecoder decoder = new VorbisPullDecoder(nativeEncodedData);
                 return new Track(decoder);
             } catch (IOException e) {

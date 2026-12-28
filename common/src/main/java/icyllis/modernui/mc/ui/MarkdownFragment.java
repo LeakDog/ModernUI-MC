@@ -18,8 +18,8 @@
 
 package icyllis.modernui.mc.ui;
 
-import icyllis.modernui.annotation.NonNull;
-import icyllis.modernui.annotation.Nullable;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import icyllis.modernui.fragment.Fragment;
 import icyllis.modernui.markflow.Markflow;
 import icyllis.modernui.markflow.MarkflowPlugin;
@@ -46,7 +46,7 @@ public class MarkdownFragment extends Fragment {
         if (monoFont != Typeface.SANS_SERIF) {
             builder.usePlugin(new MarkflowPlugin() {
                 @Override
-                public void configureTheme(@NonNull MarkflowTheme.Builder builder) {
+                public void configureTheme(@Nonnull MarkflowTheme.Builder builder) {
                     builder.codeTypeface(monoFont);
                 }
             });
@@ -56,7 +56,7 @@ public class MarkdownFragment extends Fragment {
     }
 
     @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+    public View onCreateView(@Nonnull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable DataSet savedInstanceState) {
         var layout = new LinearLayout(requireContext());
         layout.setOrientation(LinearLayout.HORIZONTAL);

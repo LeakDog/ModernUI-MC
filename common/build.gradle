@@ -26,9 +26,12 @@ dependencies {
         transitive = false
     }
 
-    // VulkanMod_26.1.2-0.6.6.jar
-    api("maven.modrinth:JYQhtZtO:PNODQNIn")
     compileOnly("org.lwjgl:lwjgl-vulkan:3.4.1")
+}
+
+sourceSets.test.java {
+    // standalone harness built on ModernUI.run(), which ModernUI 3.14 removed along with GLFW
+    exclude 'icyllis/modernui/mc/test/TestLaunch.java'
 }
 
 test {

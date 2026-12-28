@@ -24,10 +24,7 @@ import icyllis.modernui.mc.ui.CenterFragment2;
 import icyllis.modernui.util.DataSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.LanguageManager;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.client.ConfigScreenHandler;
-import net.minecraftforge.data.loading.DatagenModLoader;
 import net.minecraftforge.eventbus.api.bus.BusGroup;
 import net.minecraftforge.fml.*;
 import net.minecraftforge.fml.common.Mod;
@@ -133,24 +130,27 @@ public final class ModernUIForge extends ModernUIMod {
 
     private static class Loader {
 
-        @SuppressWarnings("resource")
         public static void init(FMLJavaModLoadingContext context) {
-            new Client(context);
+            Client.getInstance().register(context);
         }
     }
 
-    @OnlyIn(Dist.CLIENT)
     public static class Client extends ModernUIClient {
+
+        private static final Client INSTANCE = new Client();
 
         static {
             assert FMLEnvironment.dist.isClient();
         }
 
-        private Client(FMLJavaModLoadingContext context) {
-            super();
-            if (!DatagenModLoader.isRunningDataGen()) {
-                UIManagerForge.initialize();
-            }
+        private Client() {
+        }
+
+        public static Client getInstance() {
+            return INSTANCE;
+        }
+
+        private void register(FMLJavaModLoadingContext context) {
             context.registerConfig(ModConfig.Type.CLIENT, ConfigImpl.CLIENT_SPEC,
                     ModernUI.NAME_CPT + "/client.toml");
             context.registerConfig(ModConfig.Type.CLIENT, ConfigImpl.TEXT_SPEC,

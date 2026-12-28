@@ -1,7 +1,6 @@
 modLoader="javafml"
-loaderVersion="[2,)"
+loaderVersion="[12,)"
 issueTrackerURL="https://github.com/BloCamLimb/ModernUI/issues"
-logoFile= "modernui_logo.png"
 license="LGPL-3.0-or-later"
 
 [[mods]]
@@ -9,6 +8,7 @@ license="LGPL-3.0-or-later"
     version="${version}"
     displayName="Modern UI"
     displayURL="https://curseforge.com/minecraft/mc-mods/modern-ui"
+    bannerFile="modernui_logo.png"
     authors="BloCamLimb"
     description='''
     Modern desktop framework from low-level 3D graphics API to high-level view model, for development of 2D/3D rendering software or game engine, with internationalization support and many new technologies.
@@ -25,13 +25,13 @@ license="LGPL-3.0-or-later"
 [[dependencies.modernui]]
     modId="neoforge"
     type="required"
-    versionRange="[26.1.0.1-beta,)"
+    versionRange="[26.3.0.101,)"
     ordering="NONE"
     side="BOTH"
 [[dependencies.modernui]]
     modId="minecraft"
     type="required"
-    versionRange="[26.1, 26.2)"
+    versionRange="[26.3, 26.4)"
     ordering="NONE"
     side="BOTH"
 [[dependencies.modernui]]

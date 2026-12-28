@@ -18,13 +18,12 @@
 
 package icyllis.modernui.mc;
 
-import com.mojang.blaze3d.platform.Monitor;
-import com.mojang.blaze3d.platform.VideoMode;
+import icyllis.modernui.system.Arch;
 import com.mojang.blaze3d.platform.Window;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.R;
 import icyllis.modernui.core.Core;
-import icyllis.modernui.core.Handler;
+import icyllis.modernui.system.Handler;
 import icyllis.modernui.graphics.Color;
 import icyllis.modernui.graphics.Paint;
 import icyllis.modernui.graphics.text.LayoutCache;
@@ -38,15 +37,14 @@ import icyllis.modernui.mc.text.TextLayoutEngine;
 import icyllis.modernui.mc.text.TextLayoutProcessor;
 import icyllis.modernui.mc.text.TextRenderType;
 import icyllis.modernui.resources.ResourceId;
-import icyllis.modernui.resources.Resources;
+import icyllis.modernui.resources.ThemeKey;
 import icyllis.modernui.util.DisplayMetrics;
 import icyllis.modernui.view.View;
 import icyllis.modernui.view.ViewConfiguration;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 import org.jetbrains.annotations.ApiStatus;
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.sdl.SDLVideo;
 
 import javax.annotation.Nonnull;
 import java.util.Collections;
@@ -338,19 +336,17 @@ public final class Config {
             }
 
             //TestHUD.sBars = hudBars.get();
-            Handler handler = Core.getUiHandlerAsync();
+            Handler handler = Arch.getUiHandlerAsync();
             if (handler != null) {
                 handler.post(() -> {
                     applyTheme(false);
                     UIManager.getInstance().updateLayoutDir(mForceRtl.get());
                     ModernUIClient.sFontScale = (mFontScale.get().floatValue());
-                    var ctx = ModernUI.getInstance();
-                    if (ctx != null) {
-                        Resources res = ctx.getResources();
+                    if (ModernUI.getInstance() instanceof ModernUIClient client) {
                         DisplayMetrics metrics = new DisplayMetrics();
-                        metrics.setTo(res.getDisplayMetrics());
+                        metrics.setTo(client.getResources().getDisplayMetrics());
                         metrics.scaledDensity = ModernUIClient.sFontScale * metrics.density;
-                        res.updateConfiguration(res.getConfiguration(), metrics);
+                        client.updateDisplayMetrics(metrics);
                     }
                     boolean resetConfigCache = false;
                     if (ViewConfiguration.sScrollBarSize != mScrollbarSize.get()) {
@@ -409,26 +405,29 @@ public final class Config {
         }
 
         public void applyTheme(boolean force) {
-            var ctx = ModernUI.getInstance();
-            if (ctx != null) {
+            if (ModernUI.getInstance() instanceof ModernUIClient client) {
                 List<? extends String> newTheme = mTheme.get();
                 if (newTheme != null && !newTheme.isEmpty() &&
                         (force || !Objects.equals(newTheme, mLastTheme))) {
                     mLastTheme = List.copyOf(newTheme);
-                    ctx.setTheme(
-                            ResourceId.parse(newTheme.get(0))
-                    );
-                    if (ctx.getTheme().getTheme().length == 0) {
+                    // themes are immutable since ModernUI 3.14, the base theme and its
+                    // overlays form one key, later styles take precedence
+                    var key = new ThemeKey.Builder();
+                    ResourceId base = ResourceId.parse(newTheme.get(0));
+                    if (!client.hasStyle(base)) {
                         LOGGER.warn(MARKER, "Cannot found theme {}, restoring to default", newTheme.get(0));
-                        ctx.setTheme(R.style.Theme_Material3_Dark);
+                        base = R.style.Theme_Material3_Dark;
                     }
+                    key.append(base, true);
                     for (int i = 1; i < newTheme.size(); i++) {
-                        boolean ok = ctx.getTheme()
-                                .applyStyle(ResourceId.parse(newTheme.get(i)), true);
-                        if (!ok) {
+                        ResourceId overlay = ResourceId.parse(newTheme.get(i));
+                        if (client.hasStyle(overlay)) {
+                            key.append(overlay, true);
+                        } else {
                             LOGGER.warn(MARKER, "Cannot found theme/overlay {}", newTheme.get(i));
                         }
                     }
+                    client.setThemeKey(key.build());
                 }
             }
         }
@@ -447,67 +446,42 @@ public final class Config {
                     return;
                 }
                 Window window = Minecraft.getInstance().getWindow();
+                // Since 26.3 the window is an SDL window and the game supports borderless
+                // fullscreen itself; fullscreen changes are requests applied by
+                // updateFullscreenIfChanged()
+                final long handle = window.handle();
                 switch (this) {
-                    case FULLSCREEN -> {
-                        if (!window.isFullscreen()) {
-                            window.toggleFullScreen();
-                        }
-                    }
-                    case FULLSCREEN_BORDERLESS -> {
-                        if (window.isFullscreen()) {
-                            window.toggleFullScreen();
-                        }
-                        GLFW.glfwRestoreWindow(window.handle());
-                        GLFW.glfwSetWindowAttrib(window.handle(),
-                                GLFW.GLFW_DECORATED, GLFW.GLFW_FALSE);
-                        Monitor monitor = window.findBestMonitor();
-                        if (monitor != null) {
-                            VideoMode videoMode = monitor.getCurrentMode();
-                            int x = monitor.getX();
-                            int y = monitor.getY();
-                            int width = videoMode.getWidth();
-                            int height = videoMode.getHeight();
-                            GLFW.glfwSetWindowMonitor(window.handle(), MemoryUtil.NULL,
-                                    x, y, width, height, GLFW.GLFW_DONT_CARE);
-                        } else {
-                            GLFW.glfwMaximizeWindow(window.handle());
-                        }
-                    }
+                    case FULLSCREEN -> setFullscreen(window, true, true);
+                    case FULLSCREEN_BORDERLESS -> setFullscreen(window, true, false);
                     case MAXIMIZED -> {
-                        if (window.isFullscreen()) {
-                            window.toggleFullScreen();
-                        }
-                        GLFW.glfwRestoreWindow(window.handle());
-                        GLFW.glfwSetWindowAttrib(window.handle(),
-                                GLFW.GLFW_DECORATED, GLFW.GLFW_TRUE);
-                        GLFW.glfwMaximizeWindow(window.handle());
+                        setFullscreen(window, false, false);
+                        SDLVideo.SDL_SetWindowBordered(handle, true);
+                        SDLVideo.SDL_MaximizeWindow(handle);
                     }
                     case MAXIMIZED_BORDERLESS -> {
-                        if (window.isFullscreen()) {
-                            window.toggleFullScreen();
-                        }
-                        GLFW.glfwRestoreWindow(window.handle());
-                        GLFW.glfwSetWindowAttrib(window.handle(),
-                                GLFW.GLFW_DECORATED, GLFW.GLFW_FALSE);
-                        GLFW.glfwMaximizeWindow(window.handle());
+                        setFullscreen(window, false, false);
+                        SDLVideo.SDL_SetWindowBordered(handle, false);
+                        SDLVideo.SDL_MaximizeWindow(handle);
                     }
                     case WINDOWED -> {
-                        if (window.isFullscreen()) {
-                            window.toggleFullScreen();
-                        }
-                        GLFW.glfwSetWindowAttrib(window.handle(),
-                                GLFW.GLFW_DECORATED, GLFW.GLFW_TRUE);
-                        GLFW.glfwRestoreWindow(window.handle());
+                        setFullscreen(window, false, false);
+                        SDLVideo.SDL_SetWindowBordered(handle, true);
+                        SDLVideo.SDL_RestoreWindow(handle);
                     }
                     case WINDOWED_BORDERLESS -> {
-                        if (window.isFullscreen()) {
-                            window.toggleFullScreen();
-                        }
-                        GLFW.glfwSetWindowAttrib(window.handle(),
-                                GLFW.GLFW_DECORATED, GLFW.GLFW_FALSE);
-                        GLFW.glfwRestoreWindow(window.handle());
+                        setFullscreen(window, false, false);
+                        SDLVideo.SDL_SetWindowBordered(handle, false);
+                        SDLVideo.SDL_RestoreWindow(handle);
                     }
                 }
+            }
+
+            private static void setFullscreen(@Nonnull Window window, boolean fullscreen, boolean exclusive) {
+                if (fullscreen) {
+                    window.setExclusiveFullscreen(exclusive);
+                }
+                window.setFullscreen(fullscreen);
+                window.updateFullscreenIfChanged();
             }
 
             @Nonnull

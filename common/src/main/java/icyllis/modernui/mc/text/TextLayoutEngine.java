@@ -18,6 +18,7 @@
 
 package icyllis.modernui.mc.text;
 
+import icyllis.modernui.system.Arch;
 import com.google.gson.*;
 import com.ibm.icu.text.Bidi;
 import com.mojang.blaze3d.font.SpaceProvider;
@@ -26,12 +27,12 @@ import com.mojang.serialization.JsonOps;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.annotation.RenderThread;
 import icyllis.modernui.core.Core;
-import icyllis.modernui.graphics.Bitmap;
 import icyllis.modernui.graphics.text.*;
 import icyllis.modernui.mc.*;
 import icyllis.modernui.mc.text.mixin.AccessFontManager;
 import icyllis.modernui.mc.text.mixin.MixinClientLanguage;
 import icyllis.modernui.text.*;
+import icyllis.modernui.util.LayoutDirection;
 import icyllis.modernui.util.Pools;
 import icyllis.modernui.view.View;
 import net.minecraft.client.Minecraft;
@@ -132,6 +133,7 @@ public class TextLayoutEngine extends FontResourceManager
      * we use this placeholder and redirect it to the <em>current</em> ModernUI default typeface list.
      */
     private static final Identifier INTERNAL_DEFAULT = ModernUIMod.location("internal-default");
+    private static final Identifier UNIFORM_FONT = Identifier.withDefaultNamespace("uniform");
 
     /*
      * Draw and cache all glyphs of all fonts needed
@@ -456,7 +458,7 @@ public class TextLayoutEngine extends FontResourceManager
         }
 
         Locale locale = ModernUI.getSelectedLocale();
-        boolean layoutRtl = TextUtils.getLayoutDirectionFromLocale(locale) == View.LAYOUT_DIRECTION_RTL;
+        boolean layoutRtl = LayoutDirection.forLocale(locale) == LayoutDirection.RTL;
         mTextDirectionHeuristic = switch (sTextDirection) {
             case View.TEXT_DIRECTION_ANY_RTL -> TextDirectionHeuristics.ANYRTL_LTR;
             case View.TEXT_DIRECTION_LTR -> TextDirectionHeuristics.LTR;
@@ -497,22 +499,22 @@ public class TextLayoutEngine extends FontResourceManager
             if (fontSets.get(Minecraft.DEFAULT_FONT) instanceof StandardFontSet standardFontSet) {
                 standardFontSet.reload(mFontCollections.get(Minecraft.DEFAULT_FONT), mResLevel);
             }
-            if (fontSets.get(Minecraft.UNIFORM_FONT) instanceof StandardFontSet standardFontSet) {
+            if (fontSets.get(UNIFORM_FONT) instanceof StandardFontSet standardFontSet) {
                 standardFontSet.reload(ModernUI.getSelectedTypeface(), mResLevel);
             }
             for (var e : fontSets.entrySet()) {
                 if (e.getKey().equals(Minecraft.DEFAULT_FONT) ||
-                        e.getKey().equals(Minecraft.UNIFORM_FONT)) {
+                        e.getKey().equals(UNIFORM_FONT)) {
                     continue;
                 }
                 if (e.getValue() instanceof StandardFontSet standardFontSet) {
                     standardFontSet.invalidateCache(mResLevel);
                 }
             }
-            if (!fontSets.containsKey(Minecraft.UNIFORM_FONT)) {
-                var fontSet = new StandardFontSet(Minecraft.getInstance().getTextureManager(), Minecraft.UNIFORM_FONT);
+            if (!fontSets.containsKey(UNIFORM_FONT)) {
+                var fontSet = new StandardFontSet(Minecraft.getInstance().getTextureManager(), UNIFORM_FONT);
                 fontSet.reload(ModernUI.getSelectedTypeface(), mResLevel);
-                fontSets.put(Minecraft.UNIFORM_FONT, fontSet);
+                fontSets.put(UNIFORM_FONT, fontSet);
             }
         }
 
@@ -534,7 +536,7 @@ public class TextLayoutEngine extends FontResourceManager
 
     @Override
     public void onWindowResize(int width, int height, int newScale, int oldScale) {
-        if (Core.getRenderThread() != null) {
+        if (Arch.getRenderThread() != null) {
             boolean reload = (newScale != oldScale);
             if (!reload) {
                 Boolean forceUnicodeFont = Minecraft.getInstance().options.forceUnicodeFont().get();
@@ -745,7 +747,7 @@ public class TextLayoutEngine extends FontResourceManager
     }
 
     private static boolean isUnicodeFont(@Nonnull Identifier name) {
-        if (name.equals(Minecraft.UNIFORM_FONT)) {
+        if (name.equals(UNIFORM_FONT)) {
             return true;
         }
         if (name.getNamespace().equals(Identifier.DEFAULT_NAMESPACE)) {
@@ -1237,7 +1239,7 @@ public class TextLayoutEngine extends FontResourceManager
     public FontCollection getFontCollection(@Nonnull Identifier fontName) {
         if (mForceUnicodeFont == Boolean.TRUE &&
                 fontName.equals(Minecraft.DEFAULT_FONT)) {
-            fontName = Minecraft.UNIFORM_FONT;
+            fontName = UNIFORM_FONT;
         }
         FontCollection fontCollection;
         return (fontCollection = mFontCollections.get(fontName)) != null
@@ -1260,12 +1262,8 @@ public class TextLayoutEngine extends FontResourceManager
     }
 
     public void dumpBitmapFonts() {
-        String basePath = Bitmap.saveDialogGet(
-                Bitmap.SaveFormat.PNG, null, "BitmapFont");
-        if (basePath != null) {
-            // XXX: remove extension name
-            basePath = basePath.substring(0, basePath.length() - 4);
-        }
+        // the atlas image export is disabled (see BitmapFont.dumpAtlas), so don't ask
+        // for a file, just log the fonts
         int index = 0;
         var visited = new IdentityHashMap<BitmapFont, Boolean>();
         for (var fc : mFontCollections.values()) {
@@ -1273,11 +1271,7 @@ public class TextLayoutEngine extends FontResourceManager
                 var font = family.getClosestMatch(FontPaint.NORMAL);
                 if (font instanceof BitmapFont bmf) {
                     if (visited.put(bmf, Boolean.TRUE) == null) {
-                        if (basePath != null) {
-                            bmf.dumpAtlas(index, basePath + "_" + index + ".png");
-                        } else {
-                            bmf.dumpAtlas(index, null);
-                        }
+                        bmf.dumpAtlas(index, null);
                         index++;
                     }
                 }

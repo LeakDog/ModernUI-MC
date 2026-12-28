@@ -18,8 +18,8 @@
 
 package icyllis.modernui.mc;
 
-import icyllis.modernui.annotation.NonNull;
-import icyllis.modernui.annotation.Nullable;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import icyllis.modernui.graphics.BitmapFactory;
 import icyllis.modernui.graphics.Image;
 import net.minecraft.client.Minecraft;
@@ -77,7 +77,7 @@ public class ImageStore implements BiFunction<String, String, Image> {
      * @return texture image, null if failed
      */
     @Nullable
-    public Image getOrCreate(@NonNull Identifier location) {
+    public Image getOrCreate(@Nonnull Identifier location) {
         synchronized (mLock) {
             var imageRef = mImages.get(location);
             Image image;
@@ -114,7 +114,7 @@ public class ImageStore implements BiFunction<String, String, Image> {
      */
     @Nullable
     @Override
-    public Image apply(@NonNull String namespace, @NonNull String path) {
+    public Image apply(@Nonnull String namespace, @Nonnull String path) {
         var location = Identifier.tryBuild(namespace, path);
         if (location != null) {
             return getOrCreate(location);

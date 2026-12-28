@@ -513,8 +513,9 @@ public class GlyphManager {
 
     private static void debug(ModernFontAtlas atlas, String name) {
         if (atlas != null) {
-            String path = Bitmap.saveDialogGet(Bitmap.SaveFormat.PNG, null, name);
-            atlas.debug(name, path);
+            // the atlas image export is disabled (see ModernFontAtlas.debug), so don't ask
+            // for a file, just log the glyphs
+            atlas.debug(name, null);
         }
     }
 

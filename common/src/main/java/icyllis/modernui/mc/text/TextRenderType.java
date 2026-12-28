@@ -18,22 +18,20 @@
 
 package icyllis.modernui.mc.text;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.DepthStencilState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.CompareOp;
-import com.mojang.blaze3d.shaders.UniformType;
+import icyllis.modernui.system.Arch;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import icyllis.modernui.mc.ModernUIMod;
 import icyllis.modernui.mc.MuiModApi;
-import icyllis.modernui.mc.text.mixin.AccessBufferSource;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -62,56 +60,103 @@ public abstract class TextRenderType {
      * @since 3.8.1
      */
     public static final int MODE_UNIFORM_SCALE = 4; // <- must be power of 2
+    /**
+     * Used in 3D rendering, the see-through pass of an outline font glyph. It samples the
+     * same SDF glyphs as {@link #MODE_SDF_FILL}, so that the two passes of a name tag (the
+     * opaque one and the see-through one drawn over it) line up exactly, as in vanilla.
+     * Glyphs that are never SDF (bitmap fonts, color emoji) keep {@link #MODE_SEE_THROUGH}.
+     */
+    public static final int MODE_SDF_SEE_THROUGH = 5;
 
-    public static final RenderPipeline.Snippet PIPELINE_SNIPPET = RenderPipeline.builder()
-            .withVertexShader(Identifier.withDefaultNamespace("core/rendertype_text_intensity"))
-            .withFragmentShader(ModernUIMod.location("core/rendertype_modern_text_normal"))
-            .withUniform("Fog", UniformType.UNIFORM_BUFFER)
-            .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
-            .withUniform("Projection", UniformType.UNIFORM_BUFFER)
-            .withSampler("Sampler0")
-            .withSampler("Sampler2")
+    /*
+     * The world and the GUI bind their resources through completely different paths, so the
+     * two families of pipelines must declare completely different bind group layouts.
+     *
+     * In the world, a RenderType goes through RenderSetup, and the bind groups are bound by
+     * declaration order, so the layout has to match RenderPipelines.WORLD_TEXT_SNIPPET
+     * exactly (GLOBALS, PROJECTION, DYNAMIC_TRANSFORMS, SAMPLER0, FOG, SAMPLER2; 26.3 split
+     * the former MATRICES_PROJECTION into PROJECTION and DYNAMIC_TRANSFORMS). Anything else and the
+     * shader reads the wrong buffers: the transform matrices come out as garbage and the
+     * geometry lands nowhere, silently, without a shader or validation error.
+     *
+     * In the GUI, the resources come from GuiRenderState and TextureSetup, which supplies
+     * Sampler0 and the lightmap as a single combined group.
+     */
+
+    public static final RenderPipeline.Snippet WORLD_SNIPPET = RenderPipeline.builder()
+            .withVertexShader(Identifier.withDefaultNamespace("core/text"))
+            .withBindGroupLayout(BindGroupLayouts.GLOBALS)
+            .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+            .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+            .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+            .withBindGroupLayout(BindGroupLayouts.FOG)
+            .withBindGroupLayout(BindGroupLayouts.SAMPLER2)
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-            .withVertexFormat(DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP, VertexFormat.Mode.QUADS)
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .buildSnippet();
 
-    public static final RenderPipeline PIPELINE_NORMAL = RenderPipeline.builder(PIPELINE_SNIPPET)
+    public static final RenderPipeline.Snippet GUI_SNIPPET = RenderPipeline.builder()
+            .withVertexShader(Identifier.withDefaultNamespace("core/text"))
+            .withBindGroupLayout(BindGroupLayouts.FOG)
+            .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+            .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+            .withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER2)
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withShaderDefine("IS_GUI")
+            .buildSnippet();
+
+    public static final RenderPipeline PIPELINE_NORMAL = RenderPipeline.builder(WORLD_SNIPPET)
             .withLocation(ModernUIMod.location("pipeline/modern_text_normal"))
+            .withFragmentShader(ModernUIMod.location("core/rendertype_modern_text_normal"))
             .withDepthStencilState(DepthStencilState.DEFAULT)
             .build();
 
-    public static final RenderPipeline PIPELINE_GUI_NORMAL = RenderPipeline.builder(PIPELINE_SNIPPET)
+    public static final RenderPipeline PIPELINE_GUI_NORMAL = RenderPipeline.builder(GUI_SNIPPET)
             .withLocation(ModernUIMod.location("pipeline/modern_text_gui_normal"))
+            .withFragmentShader(ModernUIMod.location("core/rendertype_modern_text_normal"))
             .withDepthStencilState(Optional.empty())
             .build();
 
-    public static final RenderPipeline.Snippet PIPELINE_SDF_SNIPPET = RenderPipeline.builder()
-            .withVertexShader(Identifier.withDefaultNamespace("core/rendertype_text_intensity"))
-            .withUniform("Fog", UniformType.UNIFORM_BUFFER)
-            .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
-            .withUniform("Projection", UniformType.UNIFORM_BUFFER)
-            .withSampler("Sampler0")
-            .withSampler("Sampler2")
-            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-            .withVertexFormat(DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP, VertexFormat.Mode.QUADS)
-            .buildSnippet();
-
-    public static final RenderPipeline PIPELINE_SDF_FILL = RenderPipeline.builder(PIPELINE_SDF_SNIPPET)
+    public static final RenderPipeline PIPELINE_SDF_FILL = RenderPipeline.builder(WORLD_SNIPPET)
             .withLocation(ModernUIMod.location("pipeline/modern_text_sdf_fill"))
             .withFragmentShader(ModernUIMod.location("core/rendertype_modern_text_sdf_fill"))
-            .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true, -1.0F, -10.0F))
+            .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true, 1.0F, 10.0F))
             .build();
 
-    public static final RenderPipeline PIPELINE_SDF_STROKE = RenderPipeline.builder(PIPELINE_SDF_SNIPPET)
+    public static final RenderPipeline PIPELINE_SDF_STROKE = RenderPipeline.builder(WORLD_SNIPPET)
             .withLocation(ModernUIMod.location("pipeline/modern_text_sdf_stroke"))
             .withFragmentShader(ModernUIMod.location("core/rendertype_modern_text_sdf_stroke"))
-            .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true, -1.0F, -10.0F))
+            .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true, 1.0F, 10.0F))
             .build();
 
-    public static final RenderPipeline PIPELINE_GUI_SDF = RenderPipeline.builder(PIPELINE_SDF_SNIPPET)
+    public static final RenderPipeline PIPELINE_GUI_SDF = RenderPipeline.builder(GUI_SNIPPET)
             .withLocation(ModernUIMod.location("pipeline/modern_text_gui_sdf"))
             .withFragmentShader(ModernUIMod.location("core/rendertype_modern_text_sdf_fill"))
             .withDepthStencilState(Optional.empty())
+            .build();
+
+    /*
+     * The SDF counterpart of RenderPipelines.TEXT_SEE_THROUGH, which is TEXT_SNIPPET plus
+     * IS_SEE_THROUGH: no fog, no lightmap and no depth test. So the bind groups and the vertex
+     * format are those of TEXT_SNIPPET (GLOBALS, PROJECTION, DYNAMIC_TRANSFORMS, SAMPLER0),
+     * not those of WORLD_SNIPPET, for the reason explained above.
+     */
+    public static final RenderPipeline PIPELINE_SDF_SEE_THROUGH = RenderPipeline.builder()
+            .withLocation(ModernUIMod.location("pipeline/modern_text_sdf_see_through"))
+            .withVertexShader(Identifier.withDefaultNamespace("core/text"))
+            .withFragmentShader(ModernUIMod.location("core/rendertype_modern_text_sdf_fill"))
+            .withShaderDefine("IS_SEE_THROUGH")
+            .withBindGroupLayout(BindGroupLayouts.GLOBALS)
+            .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+            .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+            .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withDepthStencilState(Optional.empty())
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .build();
 
     /*private static volatile RenderPipeline sCurrentPipelineSDFFill = PIPELINE_SDF_FILL;
@@ -184,13 +229,12 @@ public abstract class TextRenderType {
     private static final HashMap<Identifier, RenderType> sSDFStrokeTypes = new HashMap<>();
     private static final HashMap<Identifier, RenderType> sVanillaTypes = new HashMap<>();
     private static final HashMap<Identifier, RenderType> sSeeThroughTypes = new HashMap<>();
+    private static final HashMap<Identifier, RenderType> sSDFSeeThroughTypes = new HashMap<>();
     private static final HashMap<Identifier, RenderType> sPolygonOffsetTypes = new HashMap<>();
 
     private static RenderType sFirstSDFFillType;
-    private static final ByteBufferBuilder sFirstSDFFillBuffer = new ByteBufferBuilder(131072);
 
     private static RenderType sFirstSDFStrokeType;
-    private static final ByteBufferBuilder sFirstSDFStrokeBuffer = new ByteBufferBuilder(131072);
 
     // SDF requires bilinear sampling
     //@SharedPtr
@@ -294,6 +338,14 @@ public abstract class TextRenderType {
             }
             case MODE_SDF_STROKE -> sSDFStrokeTypes.computeIfAbsent(texture, TextRenderType::makeSDFStrokeType);
             case MODE_SEE_THROUGH -> sSeeThroughTypes.computeIfAbsent(texture, TextRenderType::makeSeeThroughType);
+            case MODE_SDF_SEE_THROUGH -> {
+                if (!TextLayoutEngine.sCurrentInWorldRendering || TextLayoutEngine.sUseTextShadersInWorld) {
+                    yield sSDFSeeThroughTypes.computeIfAbsent(texture, TextRenderType::makeSDFSeeThroughType);
+                } else {
+                    // same fallback as MODE_SDF_FILL, the vanilla pipeline over the same glyphs
+                    yield sSeeThroughTypes.computeIfAbsent(texture, TextRenderType::makeSeeThroughType);
+                }
+            }
             default -> {
                 if (!TextLayoutEngine.sCurrentInWorldRendering || TextLayoutEngine.sUseTextShadersInWorld) {
                     yield sNormalTypes.computeIfAbsent(texture, TextRenderType::makeNormalType);
@@ -337,7 +389,7 @@ public abstract class TextRenderType {
 
     /*private static void ensureLinearFontSampler() {
         if (sLinearFontSampler == null) {
-            ImmediateContext context = Core.requireImmediateContext();
+            ImmediateContext context = Arch.requireImmediateContext();
             // default state is bilinear
             sLinearFontSampler = (GLSampler) context.getResourceProvider().findOrCreateCompatibleSampler(
                     SamplerDesc.make(SamplerDesc.FILTER_LINEAR, SamplerDesc.MIPMAP_MODE_LINEAR));
@@ -370,14 +422,6 @@ public abstract class TextRenderType {
         if (sFirstSDFFillType == null) {
             assert (sSDFFillTypes.isEmpty());
             sFirstSDFFillType = renderType;
-            if (TextLayoutEngine.sUseTextShadersInWorld) {
-                try {
-                    ((AccessBufferSource) Minecraft.getInstance().renderBuffers().bufferSource()).getFixedBuffers()
-                            .put(renderType, sFirstSDFFillBuffer);
-                } catch (Exception e) {
-                    LOGGER.warn(MARKER, "Failed to add SDF fill to fixed buffers", e);
-                }
-            }
         }
         return renderType;
     }
@@ -407,14 +451,6 @@ public abstract class TextRenderType {
         if (sFirstSDFStrokeType == null) {
             assert (sSDFStrokeTypes.isEmpty());
             sFirstSDFStrokeType = renderType;
-            if (TextLayoutEngine.sUseTextShadersInWorld) {
-                try {
-                    ((AccessBufferSource) Minecraft.getInstance().renderBuffers().bufferSource()).getFixedBuffers()
-                            .put(renderType, sFirstSDFStrokeBuffer);
-                } catch (Exception e) {
-                    LOGGER.warn(MARKER, "Failed to add SDF stroke to fixed buffers", e);
-                }
-            }
         }
         return renderType;
     }
@@ -442,6 +478,17 @@ public abstract class TextRenderType {
         return MuiModApi.get().createRenderType("modern_text_see_through",
                 RenderSetup.builder(RenderPipelines.TEXT_SEE_THROUGH)
                         .withTexture("Sampler0", texture)
+                        .useLightmap()
+                        .sortOnUpload()
+                        .createRenderSetup());
+    }
+
+    @Nonnull
+    private static RenderType makeSDFSeeThroughType(Identifier texture) {
+        // as vanilla text_see_through, but SDF requires bilinear sampling
+        return MuiModApi.get().createRenderType("modern_text_sdf_see_through",
+                RenderSetup.builder(PIPELINE_SDF_SEE_THROUGH)
+                        .withTexture("Sampler0", texture, () -> RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR))
                         .useLightmap()
                         .sortOnUpload()
                         .createRenderSetup());
@@ -484,20 +531,10 @@ public abstract class TextRenderType {
     public static synchronized void clear(boolean cleanup) {
         if (sFirstSDFFillType != null) {
             assert (!sSDFFillTypes.isEmpty());
-            var access = (AccessBufferSource) Minecraft.getInstance().renderBuffers().bufferSource();
-            try {
-                access.getFixedBuffers().remove(sFirstSDFFillType, sFirstSDFFillBuffer);
-            } catch (Exception ignored) {
-            }
             sFirstSDFFillType = null;
         }
         if (sFirstSDFStrokeType != null) {
             assert (!sSDFStrokeTypes.isEmpty());
-            var access = (AccessBufferSource) Minecraft.getInstance().renderBuffers().bufferSource();
-            try {
-                access.getFixedBuffers().remove(sFirstSDFStrokeType, sFirstSDFStrokeBuffer);
-            } catch (Exception ignored) {
-            }
             sFirstSDFStrokeType = null;
         }
         sNormalTypes.clear();
@@ -505,9 +542,8 @@ public abstract class TextRenderType {
         sSDFStrokeTypes.clear();
         sVanillaTypes.clear();
         sSeeThroughTypes.clear();
+        sSDFSeeThroughTypes.clear();
         sPolygonOffsetTypes.clear();
-        sFirstSDFFillBuffer.clear();
-        sFirstSDFStrokeBuffer.clear();
         if (cleanup) {
             //sLinearFontSampler = RefCnt.move(sLinearFontSampler);
             /*sCurrentShaderSDFFill = null;
@@ -541,7 +577,7 @@ public abstract class TextRenderType {
         if (smart) {
             try {
                 // Caps is thread-safe, there's safe publication
-                if (((GLCaps) Core.peekImmediateContext()
+                if (((GLCaps) Arch.peekImmediateContext()
                         .getCaps()).getGLSLVersion() >= 400) {
                     if (sCurrentPipelineSDFFill != PIPELINE_SDF_FILL_SMART) {
                         sCurrentPipelineSDFFill = PIPELINE_SDF_FILL_SMART;

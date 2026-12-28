@@ -1,16 +1,19 @@
-#version 150
+#version 330
+#extension GL_ARB_separate_shader_objects : require
 // This file is part of Modern UI.
 // Copyright (C) 2024 BloCamLimb.
 // Licensed under LGPL-3.0-or-later.
 
+// written by DynamicGpuData.writeTransform, so this must follow the memory layout of
+// DynamicTransforms: ModelViewMat, TextureMat, ColorModulator, ModelOffset (26.3 order)
 layout(std140) uniform ModernTooltip {
     mat4 u_LocalMat;
-    vec4 u_PushData0;
-    vec3 u_PushData1;
     vec4 u_PushData2;
     vec4 u_PushData3;
     vec4 u_PushData4;
     vec4 u_PushData5;
+    vec4 u_PushData0;
+    vec3 u_PushData1;
 };
 
 #define u_Size u_PushData0.xy
@@ -21,9 +24,9 @@ layout(std140) uniform ModernTooltip {
 #define u_BackgroundAlpha u_PushData1.z
 #define u_RainbowOffset u_PushData5.w
 
-in vec2 f_Position;
+layout(location = 0) in vec2 f_Position;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
 
 float noise1(float seed1, float seed2) {
     return(

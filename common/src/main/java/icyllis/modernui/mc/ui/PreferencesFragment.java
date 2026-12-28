@@ -24,8 +24,8 @@ import icyllis.modernui.animation.LayoutTransition;
 import icyllis.modernui.animation.MotionEasingUtils;
 import icyllis.modernui.animation.ObjectAnimator;
 import icyllis.modernui.animation.ValueAnimator;
-import icyllis.modernui.annotation.NonNull;
-import icyllis.modernui.annotation.Nullable;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.core.Core;
 import icyllis.modernui.fragment.Fragment;
@@ -62,6 +62,7 @@ import icyllis.modernui.view.ViewGroup;
 import icyllis.modernui.widget.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.locale.Language;
 import net.minecraft.util.Util;
 
 import java.util.ArrayList;
@@ -94,7 +95,7 @@ public class PreferencesFragment extends Fragment {
     };
 
     @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+    public View onCreateView(@Nonnull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable DataSet savedInstanceState) {
         var context = requireContext();
         var base = new FrameLayout(context);
@@ -176,9 +177,9 @@ public class PreferencesFragment extends Fragment {
             return 5;
         }
 
-        @NonNull
+        @Nonnull
         @Override
-        public Object instantiateItem(@NonNull ViewGroup container, int position) {
+        public Object instantiateItem(@Nonnull ViewGroup container, int position) {
             final int dp20 = container.dp(20);
             final int maxWidth = container.dp(800) + dp20 + dp20;
             var context = container.getContext();
@@ -205,17 +206,17 @@ public class PreferencesFragment extends Fragment {
         }
 
         @Override
-        public void destroyItem(@NonNull ViewGroup container, int position, @NonNull Object object) {
+        public void destroyItem(@Nonnull ViewGroup container, int position, @Nonnull Object object) {
             container.removeView((View) object);
         }
 
         @Override
-        public boolean isViewFromObject(@NonNull View view, @NonNull Object object) {
+        public boolean isViewFromObject(@Nonnull View view, @Nonnull Object object) {
             return view == object;
         }
 
         @Override
-        public int getItemPosition(@NonNull Object object) {
+        public int getItemPosition(@Nonnull Object object) {
             if (object instanceof View) {
                 Object tag = ((View) object).getTag();
                 if (tag != null) {
@@ -624,7 +625,7 @@ public class PreferencesFragment extends Fragment {
         return content;
     }
 
-    public LinearLayout createTooltipCategory(@NonNull ViewGroup page) {
+    public LinearLayout createTooltipCategory(@Nonnull ViewGroup page) {
         var context = page.getContext();
         var category = createCategoryList(page, "modernui.center.category.tooltip");
 
@@ -652,7 +653,7 @@ public class PreferencesFragment extends Fragment {
         return category;
     }
 
-    public LinearLayout createTooltipBorderCategory(@NonNull ViewGroup page) {
+    public LinearLayout createTooltipBorderCategory(@Nonnull ViewGroup page) {
         var context = page.getContext();
         var category = createCategoryList(page, null);
         var transition = new LayoutTransition();
@@ -686,7 +687,7 @@ public class PreferencesFragment extends Fragment {
         return category;
     }
 
-    public LinearLayout createTextLayoutCategory(@NonNull ViewGroup page) {
+    public LinearLayout createTextLayoutCategory(@Nonnull ViewGroup page) {
         var context = page.getContext();
         var category = createCategoryList(page, "modernui.center.category.textLayout");
 
@@ -738,7 +739,7 @@ public class PreferencesFragment extends Fragment {
         return category;
     }
 
-    public LinearLayout createTextRenderingCategory(@NonNull ViewGroup page) {
+    public LinearLayout createTextRenderingCategory(@Nonnull ViewGroup page) {
         var context = page.getContext();
         var category = createCategoryList(page, "modernui.center.category.textRendering");
 
@@ -799,8 +800,8 @@ public class PreferencesFragment extends Fragment {
         return category;
     }
 
-    @NonNull
-    public static LinearLayout createCategoryList(@NonNull ViewGroup page,
+    @Nonnull
+    public static LinearLayout createCategoryList(@Nonnull ViewGroup page,
                                                   @Nullable String name) {
         var context = page.getContext();
         var layout = new LinearLayout(context);
@@ -864,7 +865,7 @@ public class PreferencesFragment extends Fragment {
         layout.setLayoutParams(params);
 
         String tooltip = name + ".tooltip";
-        if (I18n.exists(tooltip)) {
+        if (Language.getInstance().has(tooltip)) {
             layout.setTooltipText(I18n.get(tooltip));
         }
         layout.setMinimumHeight(layout.dp(44));
@@ -874,8 +875,8 @@ public class PreferencesFragment extends Fragment {
 
     public static final int ID_RESET_TO_DEFAULT = 0x7f000002;
 
-    @NonNull
-    public static MenuItem addResetToDefaultMenuItem(@NonNull Menu menu) {
+    @Nonnull
+    public static MenuItem addResetToDefaultMenuItem(@Nonnull Menu menu) {
         return menu.add(Menu.NONE, ID_RESET_TO_DEFAULT, Menu.CATEGORY_ALTERNATIVE | 0,
                 I18n.get("gui.modernui.resetToDefault"));
     }
@@ -939,7 +940,7 @@ public class PreferencesFragment extends Fragment {
             return this;
         }
 
-        @NonNull
+        @Nonnull
         public LinearLayout create(@Nullable ViewGroup parent) {
             button.setChecked(getter.get());
             button.setOnCheckedChangeListener(this);
@@ -977,7 +978,7 @@ public class PreferencesFragment extends Fragment {
         }
 
         @Override
-        public boolean onMenuItemClick(@NonNull MenuItem item) {
+        public boolean onMenuItemClick(@Nonnull MenuItem item) {
             if (item.getItemId() == ID_RESET_TO_DEFAULT) {
                 button.setChecked(defaultValue);
                 return true;
@@ -1086,7 +1087,7 @@ public class PreferencesFragment extends Fragment {
         return (scale * 50) + "% (" + scale + "x)";
     }
 
-    @NonNull
+    @Nonnull
     public static LinearLayout createInputBox(Context context, String name) {
         var layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.HORIZONTAL);
@@ -1119,7 +1120,7 @@ public class PreferencesFragment extends Fragment {
         layout.setLayoutParams(params);
 
         String tooltip = name + ".tooltip";
-        if (I18n.exists(tooltip)) {
+        if (Language.getInstance().has(tooltip)) {
             layout.setTooltipText(I18n.get(tooltip));
         }
         layout.setMinimumHeight(layout.dp(44));
@@ -1127,8 +1128,8 @@ public class PreferencesFragment extends Fragment {
         return layout;
     }
 
-    @NonNull
-    private static SeekBar addSliderToLayout(@NonNull LinearLayout layout,
+    @Nonnull
+    private static SeekBar addSliderToLayout(@Nonnull LinearLayout layout,
                                              boolean discrete) {
         var slider = new SeekBar(layout.getContext(), null, null,
                 discrete ? R.style.Widget_Material3_SeekBar_Discrete_Slider : R.style.Widget_Material3_SeekBar_Slider);
@@ -1230,12 +1231,12 @@ public class PreferencesFragment extends Fragment {
             return this;
         }
 
-        @NonNull
+        @Nonnull
         public LinearLayout create(@Nullable ViewGroup parent) {
             return create(parent, -1);
         }
 
-        @NonNull
+        @Nonnull
         public LinearLayout create(@Nullable ViewGroup parent, int maxLength) {
             int curValue = getter.get();
             int steps = (maxValue - minValue) / stepSize;
@@ -1330,7 +1331,7 @@ public class PreferencesFragment extends Fragment {
         }
 
         @Override
-        public boolean onMenuItemClick(@NonNull MenuItem item) {
+        public boolean onMenuItemClick(@Nonnull MenuItem item) {
             if (item.getItemId() == ID_RESET_TO_DEFAULT) {
                 replaceText(input, Integer.toString(defaultValue));
                 setter.accept(defaultValue);
@@ -1358,7 +1359,7 @@ public class PreferencesFragment extends Fragment {
         return 1.0;
     }
 
-    @NonNull
+    @Nonnull
     public static LinearLayout createColorOpacityOption(
             Context context, String name,
             ConfigItem<List<? extends String>> config,
@@ -1480,12 +1481,12 @@ public class PreferencesFragment extends Fragment {
             return this;
         }
 
-        @NonNull
+        @Nonnull
         public LinearLayout create(@Nullable ViewGroup parent) {
             return create(parent, -1);
         }
 
-        @NonNull
+        @Nonnull
         public LinearLayout create(@Nullable ViewGroup parent, int maxLength) {
             double curValue = getter.get();
             if (!Double.isNaN(denominator)) {
@@ -1589,7 +1590,7 @@ public class PreferencesFragment extends Fragment {
         }
 
         @Override
-        public boolean onMenuItemClick(@NonNull MenuItem item) {
+        public boolean onMenuItemClick(@Nonnull MenuItem item) {
             if (item.getItemId() == ID_RESET_TO_DEFAULT) {
                 replaceText(input, floatValueToString(defaultValue, denominator));
                 setter.accept(defaultValue);
@@ -1646,7 +1647,7 @@ public class PreferencesFragment extends Fragment {
                 title.setTextSize(14);
 
                 String tooltip = name + ".tooltip";
-                if (I18n.exists(tooltip)) {
+                if (Language.getInstance().has(tooltip)) {
                     title.setTooltipText(I18n.get(tooltip));
                 }
 
@@ -1695,7 +1696,7 @@ public class PreferencesFragment extends Fragment {
             this(context, name, values, config, config, onChanged);
         }
 
-        @NonNull
+        @Nonnull
         private static <E> ToIntFunction<E> defaultToIndex(E[] values) {
             if (values.getClass().getComponentType().isEnum()) {
                 return v -> ((Enum<?>) v).ordinal();
@@ -1721,7 +1722,7 @@ public class PreferencesFragment extends Fragment {
             return this;
         }
 
-        @NonNull
+        @Nonnull
         public LinearLayout create(@Nullable ViewGroup parent) {
             spinner.setSelection(toIndex.applyAsInt(getter.get()));
             spinner.setOnItemSelectedListener(this);
@@ -1735,7 +1736,7 @@ public class PreferencesFragment extends Fragment {
         }
 
         @Override
-        public void onItemSelected(@NonNull AdapterView<?> parent, View view, int position, long id) {
+        public void onItemSelected(@Nonnull AdapterView<?> parent, View view, int position, long id) {
             E newValue = values[position];
             if (getter.get() != newValue) {
                 setter.accept(newValue);
@@ -1754,7 +1755,7 @@ public class PreferencesFragment extends Fragment {
         }
 
         @Override
-        public boolean onMenuItemClick(@NonNull MenuItem item) {
+        public boolean onMenuItemClick(@Nonnull MenuItem item) {
             if (item.getItemId() == ID_RESET_TO_DEFAULT) {
                 spinner.setSelection(toIndex.applyAsInt(defaultValue));
                 return true;
@@ -1791,7 +1792,7 @@ public class PreferencesFragment extends Fragment {
                 title.setMinWidth(option.dp(60));
 
                 String tooltip = name + ".tooltip";
-                if (I18n.exists(tooltip)) {
+                if (Language.getInstance().has(tooltip)) {
                     title.setTooltipText(I18n.get(tooltip));
                 }
 
@@ -1823,7 +1824,7 @@ public class PreferencesFragment extends Fragment {
             return this;
         }
 
-        @NonNull
+        @Nonnull
         public LinearLayout create(@Nullable ViewGroup parent) {
             var curValue = config.get();
             input.setText(String.join("\n", curValue));
@@ -1869,7 +1870,7 @@ public class PreferencesFragment extends Fragment {
         }
 
         @Override
-        public boolean onMenuItemClick(@NonNull MenuItem item) {
+        public boolean onMenuItemClick(@Nonnull MenuItem item) {
             if (item.getItemId() == ID_RESET_TO_DEFAULT) {
                 var defaultValue = config.getDefault();
                 replaceText(input, String.join("\n", defaultValue));
@@ -1892,12 +1893,12 @@ public class PreferencesFragment extends Fragment {
                 .create(null);
     }
 
-    private static void replaceText(@NonNull EditText editText, @NonNull CharSequence newText) {
+    private static void replaceText(@Nonnull EditText editText, @Nonnull CharSequence newText) {
         Editable text = editText.getText();
         text.replace(0, text.length(), newText);
     }
 
-    static void reloadDefaultTypeface(@NonNull Context context, @Nullable Runnable onFontChanged) {
+    static void reloadDefaultTypeface(@Nonnull Context context, @Nullable Runnable onFontChanged) {
         var future = Minecraft.getInstance().submit(() -> {
             var oldTypeface = ModernUI.getSelectedTypeface();
             var client = ModernUIClient.getInstance();
@@ -1921,7 +1922,7 @@ public class PreferencesFragment extends Fragment {
         }, Core.getUiThreadExecutor());
     }
 
-    private static void refreshViewTypeface(@NonNull ViewGroup vg,
+    private static void refreshViewTypeface(@Nonnull ViewGroup vg,
                                             Typeface oldTypeface) {
         int cc = vg.getChildCount();
         for (int i = 0; i < cc; i++) {

@@ -20,7 +20,7 @@ package icyllis.modernui.mc.ui;
 
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.R;
-import icyllis.modernui.annotation.NonNull;
+import javax.annotation.Nonnull;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.core.Core;
 import icyllis.modernui.graphics.text.FontFamily;
@@ -38,10 +38,8 @@ import icyllis.modernui.widget.EditText;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.Spinner;
 import icyllis.modernui.widget.TextView;
+import icyllis.modernui.mc.FileDialogs;
 import net.minecraft.client.resources.language.I18n;
-import org.lwjgl.PointerBuffer;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -131,32 +129,17 @@ public class PreferredFontAccordion implements View.OnClickListener,
             var openFile = new Button(context, null, R.attr.buttonOutlinedStyle);
             openFile.setText(I18n.get("gui.modernui.browseFiles"));
             openFile.setTextSize(14);
-            openFile.setOnClickListener(v1 -> CompletableFuture.runAsync(() -> {
-                String path;
-                try (MemoryStack stack = MemoryStack.stackPush()) {
-                    PointerBuffer filters = stack.mallocPointer(4);
-                    stack.nUTF8("*.ttf", true);
-                    filters.put(stack.getPointerAddress());
-                    stack.nUTF8("*.otf", true);
-                    filters.put(stack.getPointerAddress());
-                    stack.nUTF8("*.ttc", true);
-                    filters.put(stack.getPointerAddress());
-                    stack.nUTF8("*.otc", true);
-                    filters.put(stack.getPointerAddress());
-                    filters.rewind();
-                    path = TinyFileDialogs.tinyfd_openFileDialog(null, null,
-                            filters, "TrueType/OpenType Fonts (*.ttf;*.otf;*.ttc;*.otc)", false);
-                }
-                if (path != null) {
-                    v1.post(() -> {
-                        boolean changed = applyNewValue(v1.getContext(), path, mOnFontChanged);
-                        if (changed) {
-                            mInput.setText(path);
+            openFile.setOnClickListener(v1 -> FileDialogs.openFile(
+                    "TrueType/OpenType Fonts (*.ttf;*.otf;*.ttc;*.otc)", "ttf;otf;ttc;otc",
+                    v1::post, path -> {
+                        if (path != null) {
+                            boolean changed = applyNewValue(v1.getContext(), path, mOnFontChanged);
+                            if (changed) {
+                                mInput.setText(path);
+                            }
+                            mSpinner.setSelection(0);
                         }
-                        mSpinner.setSelection(0);
-                    });
-                }
-            }));
+                    }));
             var params = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             params.gravity = Gravity.CENTER_VERTICAL;
             layout.addView(openFile, params);
@@ -209,7 +192,7 @@ public class PreferredFontAccordion implements View.OnClickListener,
     }
 
     @Override
-    public void onItemSelected(@NonNull AdapterView<?> parent, View view, int position, long id) {
+    public void onItemSelected(@Nonnull AdapterView<?> parent, View view, int position, long id) {
         if (position == 0) {
             return;
         }
@@ -274,12 +257,12 @@ public class PreferredFontAccordion implements View.OnClickListener,
         }
 
         @Override
-        public int compareTo(@NonNull FontFamilyItem o) {
+        public int compareTo(@Nonnull FontFamilyItem o) {
             return localeName.compareTo(o.localeName);
         }
     }
 
-    private boolean applyNewValue(Context context, @NonNull String newValue,
+    private boolean applyNewValue(Context context, @Nonnull String newValue,
                                   Runnable onFontChanged) {
         if (!newValue.equals(Config.CLIENT.mFirstFontFamily.get())) {
             Config.CLIENT.mFirstFontFamily.set(newValue);

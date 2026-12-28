@@ -18,20 +18,24 @@
 
 package icyllis.modernui.mc;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.opengl.GlTextureView;
+import icyllis.modernui.system.Arch;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.platform.cursor.CursorType;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.*;
 import icyllis.arc3d.core.MathUtil;
 import icyllis.arc3d.core.*;
 import icyllis.arc3d.engine.*;
 import icyllis.arc3d.granite.*;
 import icyllis.arc3d.opengl.*;
+import icyllis.arc3d.sketch.Surface;
 import icyllis.arc3d.vulkan.VulkanImage;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.R;
@@ -45,11 +49,17 @@ import icyllis.modernui.graphics.pipeline.ArcCanvas;
 import icyllis.modernui.graphics.text.LayoutCache;
 import icyllis.modernui.lifecycle.*;
 import icyllis.modernui.mc.b3d.GlTexture_Wrapped;
+import icyllis.modernui.mc.b3d.VulkanTexture_Wrapped;
 import icyllis.modernui.mc.text.GlyphManager;
 import icyllis.modernui.mc.text.TextLayoutEngine;
+import icyllis.modernui.renderer.GLManager;
 import icyllis.modernui.resources.TypedValue;
+import icyllis.modernui.system.Handler;
+import icyllis.modernui.system.Looper;
+import icyllis.modernui.system.Message;
 import icyllis.modernui.text.*;
 import icyllis.modernui.util.DisplayMetrics;
+import icyllis.modernui.util.LayoutDirection;
 import icyllis.modernui.view.*;
 import icyllis.modernui.view.menu.ContextMenuBuilder;
 import icyllis.modernui.view.menu.MenuHelper;
@@ -85,16 +95,19 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.VisibleForTesting;
 import org.joml.Matrix3x2f;
 import org.lwjgl.opengl.GL33C;
+import org.lwjgl.sdl.SDLKeyboard;
+import org.lwjgl.sdl.SDLKeycode;
+import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.system.MemoryUtil;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.file.Path;
 import java.util.*;
 
 import static icyllis.modernui.mc.ModernUIMod.LOGGER;
-import static org.lwjgl.glfw.GLFW.*;
 
 /**
  * Manage UI thread and connect Minecraft to Modern UI view system at most bottom level.
@@ -126,9 +139,13 @@ public abstract class UIManager implements LifecycleOwner {
     private final Thread mUiThread;
     private volatile Looper mLooper;
     private volatile boolean mRunning;
+    private volatile boolean mFinishDispatched;
 
     // the view root impl
     protected volatile ViewRootImpl mRoot;
+    // size of the game window, reported by StageImpl
+    private volatile int mStageWidth = 854;
+    private volatile int mStageHeight = 480;
 
     // the top-level view of the window
     protected WindowGroup mDecor;
@@ -162,11 +179,8 @@ public abstract class UIManager implements LifecycleOwner {
     private GlTexture_Wrapped mLayerTexture;
     private GlTextureView mLayerTextureView;
 
-    private GpuTexture mLayerTexture_Vulkan;
-    private GpuTextureView mLayerTextureView_Vulkan;
-
-    @RawPtr
-    private VulkanImage mLastSubmittedVulkanLayer;
+    private VulkanTexture_Wrapped mLayerTexture_VanillaVulkan;
+    private GpuTextureView mLayerTextureView_VanillaVulkan;
 
     public final TooltipRenderer mTooltipRenderer = new TooltipRenderer();
 
@@ -204,6 +218,11 @@ public abstract class UIManager implements LifecycleOwner {
         //MuiModApi.addOnScrollListener(this::onScroll);
         MuiModApi.addOnScreenChangeListener(this::onScreenChange);
         MuiModApi.addOnWindowResizeListener((width, height, guiScale, oldGuiScale) -> resize(width, height));
+        MuiModApi.addOnWindowResizeListener((width, height, guiScale, oldGuiScale) -> {
+            if (guiScale != oldGuiScale) {
+                onDensityChanged();
+            }
+        });
         MuiModApi.addOnPreKeyInputListener((window, action, event) -> {
             if (window == minecraft.getWindow().handle()) {
                 onPreKeyInput(action, event);
@@ -211,22 +230,21 @@ public abstract class UIManager implements LifecycleOwner {
         });
         MuiModApi.addOnRenderFrameListener(this::onRenderFrame);
 
+        mRunning = true;
         mUiThread = new Thread(this::run, "UI thread");
         mUiThread.start();
         // integrated with Minecraft
         AudioManager.getInstance().initialize(/*integrated*/ true);
-
-        mRunning = true;
     }
 
     @RenderThread
     public static void initializeRenderer() {
-        Core.checkRenderThread();
+        Arch.checkRenderThread();
         Objects.requireNonNull(sInstance);
-        var immediateContext = Core.requireImmediateContext();
+        var immediateContext = Arch.requireImmediateContext();
         if (immediateContext.getBackend() == Engine.BackendApi.kOpenGL
                 && (ModernUIMod.sDevelopment || DEBUG)) {
-            Core.glSetupDebugCallback();
+            new GLManager().glSetupDebugCallback();
         }
         LOGGER.info(MARKER, "UI renderer initialized");
     }
@@ -263,8 +281,8 @@ public abstract class UIManager implements LifecycleOwner {
             }
             break;
         }
-        mRoot.mSurface = RefCnt.move(mRoot.mSurface);
-        Core.requireUiRecordingContext().unref();
+        mRoot.releaseSurfaces();
+        Arch.requireUiRecordingContext().unref();
         LOGGER.debug(MARKER, "Quited UI thread");
     }
 
@@ -289,7 +307,7 @@ public abstract class UIManager implements LifecycleOwner {
                 minecraft.player.closeContainer();
             }
         } else {
-            minecraft.setScreen(screen.getPreviousScreen());
+            minecraft.gui.setScreen(screen.getPreviousScreen());
         }
     }
 
@@ -353,19 +371,21 @@ public abstract class UIManager implements LifecycleOwner {
                 LOGGER.warn(MARKER, "You cannot set multiple screens.");
                 return;
             }
-            mRoot.mHandler.post(this::suppressLayoutTransition);
-            mFragmentController.getFragmentManager().beginTransaction()
-                    .add(fragment_container, screen.getFragment(), "main")
-                    .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
-                    .setReorderingAllowed(true)
-                    .commit();
-            mRoot.mHandler.post(this::restoreLayoutTransition);
+            mRoot.mHandler.post(() -> {
+                suppressLayoutTransition();
+                mFragmentController.getFragmentManager().beginTransaction()
+                        .add(fragment_container, screen.getFragment(), "main")
+                        .setReorderingAllowed(true)
+                        .commitNow();
+                restoreLayoutTransition();
+            });
         }
         mScreen = screen;
         // ensure it's resized
         resize(minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight());
-        //TODO core framework lacks IME support
-        minecraft.textInputManager().startTextInput();
+        // text arrives through the game's own text input, see onCharTyped();
+        // since 26.3 text input is requested on behalf of an owner
+        minecraft.textInputManager().startTextInput(this);
     }
 
     @UiThread
@@ -392,9 +412,21 @@ public abstract class UIManager implements LifecycleOwner {
     @UiThread
     private void init() {
         long startTime = System.nanoTime();
-        mLooper = Core.initUiThread();
+        // ModernUI 3.14: the host prepares the UI looper and creates the recording context,
+        // the render thread has already created the immediate context in initArc3DEngine()
+        mLooper = Looper.prepare();
+        final ImmediateContext immediateContext = Arch.peekImmediateContext();
+        RecordingContext recordingContext = null;
+        if (immediateContext != null) {
+            recordingContext = RecordingContext.makeRecordingContext(immediateContext,
+                    new RecordingContext.Options());
+        }
+        if (recordingContext == null) {
+            LOGGER.warn(MARKER, "UI thread initializing without a GPU device");
+        }
+        Arch.setUiThread(recordingContext);
 
-        mRoot = this.new ViewRootImpl();
+        mRoot = this.new ViewRootImpl(this.new StageImpl());
 
         mDecor = new WindowGroup(ModernUI.getInstance());
         mDecor.setWillNotDraw(true);
@@ -410,7 +442,8 @@ public abstract class UIManager implements LifecycleOwner {
 
         //mDecor.setLayoutTransition(new LayoutTransition());
 
-        mRoot.setView(mDecor);
+        // the root window covers the whole game window
+        mRoot.setView(mDecor, new WindowManager.LayoutParams());
         Window window = minecraft.getWindow();
         //noinspection ConstantValue
         if (window != null) {
@@ -483,6 +516,11 @@ public abstract class UIManager implements LifecycleOwner {
 
     @UiThread
     private void finish() {
+        if (mFinishDispatched) {
+            mLooper.quitSafely();
+            return;
+        }
+        mFinishDispatched = true;
         LOGGER.debug(MARKER, "Quiting UI thread");
 
         mFragmentController.dispatchStop();
@@ -491,9 +529,7 @@ public abstract class UIManager implements LifecycleOwner {
         mFragmentController.dispatchDestroy();
         mFragmentLifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY);
 
-        // must delay, some messages are not enqueued
-        // currently it is a bit longer than a game tick
-        mRoot.mHandler.postDelayed(mLooper::quitSafely, 60);
+        mLooper.quitSafely();
     }
 
     private void scheduleHoverMoveForScroll() {
@@ -505,7 +541,6 @@ public abstract class UIManager implements LifecycleOwner {
      * From screen
      *
      * @param natural natural or synthetic
-     * @see org.lwjgl.glfw.GLFWCursorPosCallbackI
      * @see net.minecraft.client.MouseHandler
      * @see MuiScreen
      */
@@ -536,17 +571,8 @@ public abstract class UIManager implements LifecycleOwner {
                     window.getWidth() / window.getScreenWidth());
             float y = (float) (mouseHandler.ypos() *
                     window.getHeight() / window.getScreenHeight());
-            int mods = 0;
-            if (minecraft.hasControlDown()) {
-                mods |= KeyEvent.META_CONTROL_ON;
-            }
-            if (InputConstants.isKeyDown(window, InputConstants.KEY_LSUPER) ||
-                    InputConstants.isKeyDown(window, InputConstants.KEY_RSUPER)) {
-                mods |= KeyEvent.META_SUPER_ON;
-            }
-            if (minecraft.hasShiftDown()) {
-                mods |= KeyEvent.META_SHIFT_ON;
-            }
+            // scroll events carry no modifiers, take the current keyboard state
+            int mods = SDLInput.toMetaState(SDLKeyboard.SDL_GetModState() & 0xFFFF);
             MotionEvent event = MotionEvent.obtain(now, MotionEvent.ACTION_SCROLL,
                     x, y, mods);
             event.setAxisValue(MotionEvent.AXIS_HSCROLL, (float) scrollX);
@@ -558,77 +584,88 @@ public abstract class UIManager implements LifecycleOwner {
     public void onPostMouseInput(int button, int action, int mods) {
         // We should ensure (overlay == null && screen != null)
         // and the screen must be a mui screen
-        if (minecraft.getOverlay() == null && mScreen != null) {
+        if (minecraft.gui.overlay() == null && mScreen != null) {
             //ModernUI.LOGGER.info(MARKER, "Button: {} {} {}", event.getButton(), event.getAction(), event.getMods());
             final long now = Core.timeNanos();
             float x = (float) (minecraft.mouseHandler.xpos() *
                     minecraft.getWindow().getWidth() / minecraft.getWindow().getScreenWidth());
             float y = (float) (minecraft.mouseHandler.ypos() *
                     minecraft.getWindow().getHeight() / minecraft.getWindow().getScreenHeight());
-            int buttonState = 0;
-            for (int i = 0; i < 5; i++) {
-                if (glfwGetMouseButton(minecraft.getWindow().handle(), i) == GLFW_PRESS) {
-                    buttonState |= 1 << i;
-                }
+            // since 26.3 the buttons are SDL buttons and the modifiers are SDL modifiers
+            int actionButton = SDLInput.toButton(button);
+            if (actionButton == 0) {
+                return;
             }
+            int buttonState = SDLInput.getButtonState();
             mButtonState = buttonState;
-            int hoverAction = action == GLFW_PRESS ?
+            int metaState = SDLInput.toMetaState(mods);
+            int hoverAction = action == InputConstants.PRESS ?
                     MotionEvent.ACTION_BUTTON_PRESS : MotionEvent.ACTION_BUTTON_RELEASE;
-            int touchAction = action == GLFW_PRESS ?
+            int touchAction = action == InputConstants.PRESS ?
                     MotionEvent.ACTION_DOWN : MotionEvent.ACTION_UP;
-            int actionButton = 1 << button;
             MotionEvent ev = MotionEvent.obtain(now, hoverAction, actionButton,
-                    x, y, mods, buttonState, 0);
+                    x, y, metaState, buttonState, 0);
             mRoot.enqueueInputEvent(ev);
             if ((touchAction == MotionEvent.ACTION_DOWN && (buttonState ^ actionButton) == 0)
                     || (touchAction == MotionEvent.ACTION_UP && buttonState == 0)) {
                 ev = MotionEvent.obtain(now, touchAction, actionButton,
-                        x, y, mods, buttonState, 0);
+                        x, y, metaState, buttonState, 0);
                 mRoot.enqueueInputEvent(ev);
                 //LOGGER.info("Enqueue mouse event: {}", ev);
             }
         }
     }
 
-    public void onKeyPress(int keyCode, int scanCode, int mods) {
-        KeyEvent keyEvent = KeyEvent.obtain(Core.timeNanos(), KeyEvent.ACTION_DOWN, keyCode, 0,
-                mods, scanCode, 0);
-        mRoot.enqueueInputEvent(keyEvent);
+    /**
+     * @param key     the SDL scancode, i.e. the game's key
+     * @param keycode the SDL keycode
+     * @param mods    the SDL modifiers
+     */
+    public void onKeyPress(int key, int keycode, int mods) {
+        enqueueKeyEvent(KeyEvent.ACTION_DOWN, key, keycode, mods);
     }
 
-    public void onKeyRelease(int keyCode, int scanCode, int mods) {
-        KeyEvent keyEvent = KeyEvent.obtain(Core.timeNanos(), KeyEvent.ACTION_UP, keyCode, 0,
-                mods, scanCode, 0);
+    public void onKeyRelease(int key, int keycode, int mods) {
+        enqueueKeyEvent(KeyEvent.ACTION_UP, key, keycode, mods);
+    }
+
+    private void enqueueKeyEvent(int action, int key, int keycode, int mods) {
+        // a keycode without these masks is the Unicode character of the key
+        int unicodeChar = (keycode & (SDLKeycode.SDLK_EXTENDED_MASK | SDLKeycode.SDLK_SCANCODE_MASK)) == 0
+                ? keycode : 0;
+        KeyEvent keyEvent = KeyEvent.obtain(Core.timeNanos(), action,
+                SDLInput.toKeyCode(key), SDLInput.toMetaState(mods),
+                0, key, 0, unicodeChar);
         mRoot.enqueueInputEvent(keyEvent);
     }
 
     protected void onPreKeyInput(int action, net.minecraft.client.input.KeyEvent event) {
         if (TooltipRenderer.sTooltip) {
-            if (action != GLFW_RELEASE) {
+            if (action != InputConstants.RELEASE) {
                 switch (event.key()) {
-                    case GLFW_KEY_UP -> mTooltipRenderer.updateArrowMovement(-1);
-                    case GLFW_KEY_DOWN -> mTooltipRenderer.updateArrowMovement(1);
+                    case InputConstants.KEY_UP -> mTooltipRenderer.updateArrowMovement(-1);
+                    case InputConstants.KEY_DOWN -> mTooltipRenderer.updateArrowMovement(1);
                 }
             }
         }
         if (!event.hasControlDownWithQuirk() || !event.hasShiftDown() || !ModernUIMod.isDeveloperMode()) {
             return;
         }
-        if (action == GLFW_PRESS) {
+        if (action == InputConstants.PRESS) {
             switch (event.key()) {
-                case GLFW_KEY_Y -> takeScreenshot();
-                //case GLFW_KEY_H -> open(new TestFragment());
-                //case GLFW_KEY_J -> open(new TestPauseFragment());
-                case GLFW_KEY_U -> {
+                case InputConstants.KEY_Y -> takeScreenshot();
+                //case InputConstants.KEY_H -> open(new TestFragment());
+                //case InputConstants.KEY_J -> open(new TestPauseFragment());
+                case InputConstants.KEY_U -> {
                     mClearNextMainTarget = true;
                 }
-                case GLFW_KEY_I -> {
+                case InputConstants.KEY_I -> {
                     mTestChars ^= true;
                 }
-                case GLFW_KEY_N -> mDecor.postInvalidate();
-                case GLFW_KEY_P -> dump();
-                case GLFW_KEY_M -> changeRadialBlur();
-                case GLFW_KEY_T -> {
+                case InputConstants.KEY_N -> mDecor.postInvalidate();
+                case InputConstants.KEY_P -> dump();
+                case InputConstants.KEY_M -> changeRadialBlur();
+                case InputConstants.KEY_T -> {
                     /*String text = "\u09b9\u09cd\u09af\u09be\n\u09b2\u09cb" + ChatFormatting.RED + "\uD83E\uDD14" +
                             ChatFormatting.BOLD + "\uD83E\uDD14\uD83E\uDD14";
                     for (int i = 1; i <= 10; i++) {
@@ -655,7 +692,7 @@ public abstract class UIManager implements LifecycleOwner {
                         }*/
                     }
                 }
-                case GLFW_KEY_G -> {
+                case InputConstants.KEY_G -> {
                 /*if (minecraft.screen == null && minecraft.isLocalServer() &&
                         minecraft.getSingleplayerServer() != null && !minecraft.getSingleplayerServer().isPublished()) {
                     start(new TestPauseUI());
@@ -667,21 +704,21 @@ public abstract class UIManager implements LifecycleOwner {
                             GlyphManager.getInstance().debug();
                         }
                 }
-                case GLFW_KEY_V -> {
+                case InputConstants.KEY_V -> {
                     if (ModernUIMod.isTextEngineEnabled()) {
                         //TextLayoutEngine.getInstance().dumpEmojiAtlas();
                         TextLayoutEngine.getInstance().dumpBitmapFonts();
                     }
                 }
-                case GLFW_KEY_O -> mNoRender = !mNoRender;
-                case GLFW_KEY_F -> System.gc();
+                case InputConstants.KEY_O -> mNoRender = !mNoRender;
+                case InputConstants.KEY_F -> System.gc();
             }
         }
     }
 
     public void onGameLoadFinished() {
         if (sDingEnabled) {
-            glfwRequestWindowAttention(minecraft.getWindow().handle());
+            SDLVideo.SDL_FlashWindow(minecraft.getWindow().handle(), SDLVideo.SDL_FLASH_UNTIL_FOCUSED);
             final String sound = sDingSound;
             final float volume = sDingVolume;
             if (volume > 0) {
@@ -745,11 +782,21 @@ public abstract class UIManager implements LifecycleOwner {
                 // unpremul
                 converted.setPixels(bitmap, 0, 0, 0, 0, bitmap.getWidth(), bitmap.getHeight());
             }
-            try (converted) {
-                converted.saveDialog(Bitmap.SaveFormat.PNG, 0, null);
-            } catch (IOException e) {
-                LOGGER.warn(MARKER, "Failed to save UI screenshot", e);
-            }
+            FileDialogs.saveFile("PNG (*.png)", "png",
+                    Bitmap.SaveFormat.getFileName(Bitmap.SaveFormat.PNG, null),
+                    Util.ioPool(), path -> {
+                        try (converted) {
+                            if (path != null) {
+                                // not every platform appends the extension of the chosen filter
+                                if (!path.toLowerCase(Locale.ROOT).endsWith(".png")) {
+                                    path += ".png";
+                                }
+                                converted.saveToPath(Bitmap.SaveFormat.PNG, 0, Path.of(path));
+                            }
+                        } catch (IOException e) {
+                            LOGGER.warn(MARKER, "Failed to save UI screenshot", e);
+                        }
+                    });
         });
     }
 
@@ -785,10 +832,10 @@ public abstract class UIManager implements LifecycleOwner {
     }*/
 
     protected void changeRadialBlur() {
-        if (minecraft.gameRenderer.currentPostEffect() == null) {
+        if (minecraft.gameRenderer.spectatedEntityPostEffect() == null) {
             LOGGER.info(MARKER, "Load post-processing effect");
             final Identifier effect;
-            if (InputConstants.isKeyDown(minecraft.getWindow(), GLFW_KEY_RIGHT_SHIFT)) {
+            if (InputConstants.isKeyDown(InputConstants.KEY_RSHIFT)) {
                 effect = ModernUIMod.location("grayscale");
             } else {
                 effect = ModernUIMod.location("radial_blur");
@@ -796,7 +843,7 @@ public abstract class UIManager implements LifecycleOwner {
             MuiModApi.get().loadEffect(minecraft.gameRenderer, effect);
         } else {
             LOGGER.info(MARKER, "Stop post-processing effect");
-            minecraft.gameRenderer.clearPostEffect();
+            minecraft.gameRenderer.clearSpectatedEntityPostEffect();
         }
     }
 
@@ -813,7 +860,7 @@ public abstract class UIManager implements LifecycleOwner {
 
             } catch (IllegalAccessException | InvocationTargetException ignored) {
             }*/
-            minecraft.gui.getChat().addClientSystemMessage(Component.literal(str).withStyle(ChatFormatting.GRAY));
+            minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal(str).withStyle(ChatFormatting.GRAY));
         }
         LOGGER.info(MARKER, str);
     }
@@ -839,7 +886,7 @@ public abstract class UIManager implements LifecycleOwner {
             pw.println((Object) null);
         }
 
-        Screen screen = minecraft.screen;
+        Screen screen = minecraft.gui.screen();
         if (screen != null) {
             pw.print("Screen: ");
             pw.println(screen.getClass());
@@ -913,13 +960,14 @@ public abstract class UIManager implements LifecycleOwner {
 
 
         @RawPtr
-        ImmediateContext context = Core.requireImmediateContext();
+        ImmediateContext context = Arch.requireImmediateContext();
 
         var frameTask = mRoot.swapFrameTask();
         @SharedPtr
         Recording recording = frameTask.getLeft();
         @SharedPtr
         ImageProxy surface = frameTask.getRight();
+        Object image = surface != null ? surface.getImage() : null;
 
         if (recording != null) {
             boolean added = context.addTask(recording);
@@ -951,7 +999,7 @@ public abstract class UIManager implements LifecycleOwner {
             GL33C.glDisable(GL33C.GL_SCISSOR_TEST);
             GlStateManager._blendFuncSeparate(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA, GL33C.GL_ONE, GL33C.GL_ZERO);
             GL33C.glBlendFuncSeparate(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA, GL33C.GL_ONE, GL33C.GL_ZERO);
-            GlStateManager._enableBlend();
+            GlStateManager._enableBlend(0);
             GL33C.glEnable(GL33C.GL_BLEND);
             GL33C.glBlendEquation(GL33C.GL_FUNC_ADD);
             GlStateManager._disableDepthTest();
@@ -974,7 +1022,7 @@ public abstract class UIManager implements LifecycleOwner {
 
 
         if (surface != null) {
-            if (surface.getImage() instanceof @RawPtr GLTexture layer) {
+            if (image instanceof @RawPtr GLTexture layer) {
                 // draw off-screen target to Minecraft mainTarget (not the default framebuffer)
                 if (mLayerTexture == null || mLayerTexture.source != layer) {
                     if (mLayerTexture != null) {
@@ -1002,34 +1050,40 @@ public abstract class UIManager implements LifecycleOwner {
                         /*scissorArea*/ null
                 ));
             } else if (surface.getImage() instanceof @RawPtr VulkanImage layer) {
-                if (ModernUIMod.isVulkanModLoaded()) {
-                    if (mLayerTexture_Vulkan == null || !VulkanModIntegration.sameImage(mLayerTexture_Vulkan, layer)) {
-                        if (mLayerTexture_Vulkan != null) {
-                            // there's nothing to close, because the resource is managed by us
-                            mLayerTexture_Vulkan = null;
-                            mLayerTextureView_Vulkan.close();
-                        }
-                        mLayerTexture_Vulkan = VulkanModIntegration.wrapTextureImageFromArc3D(layer);
-                        mLayerTextureView_Vulkan = RenderSystem.getDevice()
-                                .createTextureView(mLayerTexture_Vulkan);
+                // Minecraft's own Vulkan backend. It keeps every image in
+                // VK_IMAGE_LAYOUT_GENERAL for its whole life, so there is no layout to
+                // synchronize here, but unlike the OpenGL backend it does keep frames in
+                // flight, so the layer has to be held for the command buffer as well.
+                if (mLayerTexture_VanillaVulkan == null || mLayerTexture_VanillaVulkan.source != layer) {
+                    if (mLayerTexture_VanillaVulkan != null) {
+                        mLayerTextureView_VanillaVulkan.close();
+                        mLayerTexture_VanillaVulkan.close();
                     }
-                    layer.refCommandBuffer();
-                    VulkanModIntegration.syncImageLayoutFromArc3D(mLayerTexture_Vulkan, layer);
-                    gr.nextStratum();
-                    MuiModApi.get().submitGuiElementRenderState(gr, new BlitRenderState(
-                            // render target is always premultiplied
-                            RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
-                            // using the nearest sampler is performant
-                            TextureSetup.singleTexture(mLayerTextureView_Vulkan, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)),
-                            new Matrix3x2f().scale(1.0F / minecraft.getWindow().getGuiScale()),
-                            0, 0, minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(),
-                            0.0F, 1.0F, 0.0F, 1.0F,
-                            ~0,
-                            /*scissorArea*/ null
-                    ));
-                    VulkanModIntegration.addFrameOp(layer::unrefCommandBuffer);
+                    layer.ref();
+                    mLayerTexture_VanillaVulkan = new VulkanTexture_Wrapped(layer); // move
+                    mLayerTextureView_VanillaVulkan = RenderSystem.getDevice()
+                            .createTextureView(mLayerTexture_VanillaVulkan);
+                } else {
+                    // ensure there's ref before submitting to the GPU
+                    mLayerTexture_VanillaVulkan.touch();
                 }
-                mLastSubmittedVulkanLayer = layer;
+                // Blaze3D samples everything as VK_IMAGE_LAYOUT_GENERAL and tracks no
+                // layouts of its own, so the layer has to arrive in that layout
+                VanillaVulkanIntegration.syncImageLayoutToVanilla(layer);
+                layer.refCommandBuffer();
+                gr.nextStratum();
+                MuiModApi.get().submitGuiElementRenderState(gr, new BlitRenderState(
+                        // render target is always premultiplied
+                        RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
+                        // using the nearest sampler is performant
+                        TextureSetup.singleTexture(mLayerTextureView_VanillaVulkan, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)),
+                        new Matrix3x2f().scale(1.0F / minecraft.getWindow().getGuiScale()),
+                        0, 0, minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(),
+                        0.0F, 1.0F, 0.0F, 1.0F,
+                        ~0,
+                        /*scissorArea*/ null
+                ));
+                VanillaVulkanIntegration.addFrameOp(layer::unrefCommandBuffer);
             }
         }
         RefCnt.move(surface);
@@ -1046,9 +1100,45 @@ public abstract class UIManager implements LifecycleOwner {
      */
     @MainThread
     void resize(int width, int height) {
+        // the stage is the game window, the root lays itself out against its size
+        mStageWidth = width;
+        mStageHeight = height;
         if (mRoot != null) {
             mRoot.mHandler.post(() -> mRoot.setFrame(width, height));
         }
+    }
+
+    /**
+     * Called when the GUI scale changed.
+     */
+    @MainThread
+    void onDensityChanged() {
+        if (mRoot == null) {
+            return;
+        }
+        mRoot.mHandler.post(() -> {
+            if (mDecor != null) {
+                mDecor.requestLayout();
+            }
+            var controller = mFragmentController;
+            if (controller == null) {
+                return;
+            }
+            var fm = controller.getFragmentManager();
+            var fragment = fm.findFragmentByTag("main");
+            if (fragment == null) {
+                return;
+            }
+            suppressLayoutTransition();
+            // two transactions, a single reordered one would cancel the pair out
+            fm.beginTransaction()
+                    .detach(fragment)
+                    .commitNow();
+            fm.beginTransaction()
+                    .attach(fragment)
+                    .commitNow();
+            restoreLayoutTransition();
+        });
     }
 
     @UiThread
@@ -1057,7 +1147,7 @@ public abstract class UIManager implements LifecycleOwner {
             return;
         }
         boolean layoutRtl = forceRTL ||
-                TextUtils.getLayoutDirectionFromLocale(ModernUI.getSelectedLocale()) == View.LAYOUT_DIRECTION_RTL;
+                LayoutDirection.forLocale(ModernUI.getSelectedLocale()) == LayoutDirection.RTL;
         mDecor.setLayoutDirection(layoutRtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LOCALE);
         mDecor.requestLayout();
         mTooltipRenderer.mLayoutRTL = layoutRtl;
@@ -1070,16 +1160,20 @@ public abstract class UIManager implements LifecycleOwner {
             LOGGER.warn(MARKER, "No screen to remove, try to remove {}, but have {}", target, screen);
             return;
         }
-        mRoot.mHandler.post(this::suppressLayoutTransition);
-        mFragmentController.getFragmentManager().beginTransaction()
-                .remove(screen.getFragment())
-                .setReorderingAllowed(true)
-                .commit();
-        mRoot.mHandler.post(this::restoreLayoutTransition);
+        if (mRunning) {
+            mRoot.mHandler.post(() -> {
+                suppressLayoutTransition();
+                mFragmentController.getFragmentManager().beginTransaction()
+                        .remove(screen.getFragment())
+                        .setReorderingAllowed(true)
+                        .commitNow();
+                restoreLayoutTransition();
+            });
+        }
         mRoot.mRawDrawHandlers.clear();
         mScreen = null;
-        glfwSetCursor(minecraft.getWindow().handle(), MemoryUtil.NULL);
-        minecraft.textInputManager().stopTextInput();
+        minecraft.getWindow().selectCursor(CursorTypes.ARROW);
+        minecraft.textInputManager().stopTextInput(this);
     }
 
     public void drawExtTooltip(ItemStack itemStack,
@@ -1132,8 +1226,14 @@ public abstract class UIManager implements LifecycleOwner {
 
     public void renderAbove(GuiRenderState guiRenderState) {
         if (minecraft.isRunning() && mRunning &&
-                mScreen == null && minecraft.getOverlay() == null) {
+                mScreen == null && minecraft.gui.overlay() == null) {
             // Render the UI above everything
+            render(new GuiGraphicsExtractor(minecraft, guiRenderState, 0, 0), 0, 0, 0);
+        }
+    }
+
+    public void renderScreenLayer(GuiRenderState guiRenderState) {
+        if (minecraft.isRunning() && mRunning && mScreen != null) {
             render(new GuiGraphicsExtractor(minecraft, guiRenderState, 0, 0), 0, 0, 0);
         }
     }
@@ -1162,7 +1262,7 @@ public abstract class UIManager implements LifecycleOwner {
                 }*/
             }
         } else if (stage == MuiModApi.RENDER_STAGE_PRESENT) {
-            var context = Core.requireImmediateContext();
+            var context = Arch.requireImmediateContext();
             if (mFrameTimeNanos - mLastPurgeNanos >= 20_000_000_000L) {
                 mLastPurgeNanos = mFrameTimeNanos;
                 context.performDeferredCleanup(120_000);
@@ -1171,11 +1271,8 @@ public abstract class UIManager implements LifecycleOwner {
                 // we can drop the ref after submitting to the GPU
                 mLayerTexture.close();
             }
-            if (mLayerTexture_Vulkan != null && mLastSubmittedVulkanLayer != null) {
-                if (ModernUIMod.isVulkanModLoaded()) {
-                    VulkanModIntegration.syncImageLayoutFromVulkan(mLayerTexture_Vulkan, mLastSubmittedVulkanLayer);
-                }
-                mLastSubmittedVulkanLayer = null;
+            if (mLayerTexture_VanillaVulkan != null) {
+                mLayerTexture_VanillaVulkan.close();
             }
             if (!minecraft.isRunning() && mRunning) {
                 mRunning = false;
@@ -1185,10 +1282,10 @@ public abstract class UIManager implements LifecycleOwner {
                     mLayerTextureView = null;
                     mLayerTexture = null;
                 }
-                if (mLayerTexture_Vulkan != null) {
-                    mLayerTexture_Vulkan = null;
-                    mLayerTextureView_Vulkan.close();
-                    mLayerTextureView_Vulkan = null;
+                if (mLayerTexture_VanillaVulkan != null) {
+                    mLayerTextureView_VanillaVulkan.close();
+                    mLayerTextureView_VanillaVulkan = null;
+                    mLayerTexture_VanillaVulkan = null;
                 }
                 // later destroy() will be called
             }
@@ -1218,7 +1315,7 @@ public abstract class UIManager implements LifecycleOwner {
                     sb.appendCodePoint(cp++);
                 }
                 mTestCodepoint = end;
-                minecraft.gui.getChat().addClientSystemMessage(Component.literal(sb.toString()));
+                minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal(sb.toString()));
             }
         }
     }
@@ -1226,15 +1323,27 @@ public abstract class UIManager implements LifecycleOwner {
     public static void destroy() {
         // see onRenderTick() above
         LOGGER.debug(MARKER, "Quiting Modern UI");
+        // Blaze3D tears the device down without draining the queue we defer our own frame
+        // ops into, and whatever is left there is leaked past vkDestroyDevice. Run it here,
+        // while the device and its allocator are still alive.
+        VanillaVulkanIntegration.flushFrameOps();
         //BlurHandler.INSTANCE.closeEffect();
         FontResourceManager.getInstance().close();
         ImageStore.getInstance().clear();
         System.gc();
-        Core.requireImmediateContext().unref();
+        Arch.requireImmediateContext().unref();
         if (sInstance != null) {
             AudioManager.getInstance().close();
             try {
-                // in case of GLFW is terminated too early
+                if (sInstance.mRunning) {
+                    sInstance.mRunning = false;
+                    if (sInstance.mRoot != null) {
+                        sInstance.mRoot.mHandler.post(sInstance::finish);
+                    } else if (sInstance.mLooper != null) {
+                        sInstance.mLooper.quitSafely();
+                    }
+                }
+                // Finish releasing UI surfaces before Minecraft shuts down the renderer.
                 sInstance.mUiThread.join(1000);
             } catch (InterruptedException e) {
                 e.printStackTrace();
@@ -1251,13 +1360,28 @@ public abstract class UIManager implements LifecycleOwner {
         ContextMenuBuilder mContextMenu;
         MenuHelper mContextMenuHelper;
 
-        GraniteSurface mSurface;
+        // ViewRoot replaces mSurface on its own during traversal, so the render thread never
+        // reads it directly, it reads the surface published with the last frame instead
+        @SharedPtr
+        Surface mPublishedSurface;
         Recording mLastFrameTask;
 
         private long mLastPurgeNanos;
 
         ArrayList<MinecraftDrawHandler.Operation> mPendingRawDrawHandlerOperations = new ArrayList<>();
         ArrayList<MinecraftDrawHandler> mRawDrawHandlers = new ArrayList<>();
+
+        ViewRootImpl(@Nonnull Stage stage) {
+            super(ModernUI.getInstance(), stage);
+        }
+
+        @UiThread
+        void releaseSurfaces() {
+            synchronized (mRenderLock) {
+                mPublishedSurface = RefCnt.move(mPublishedSurface);
+            }
+            mSurface = RefCnt.move(mSurface);
+        }
 
         @Override
         protected boolean dispatchTouchEvent(MotionEvent event) {
@@ -1323,51 +1447,32 @@ public abstract class UIManager implements LifecycleOwner {
         }
 
         @Override
-        protected Canvas beginDrawLocked(int width, int height) {
-            synchronized (mRenderLock) {
-                if (mSurface == null ||
-                        mSurface.getWidth() != width ||
-                        mSurface.getHeight() != height) {
-                    if (width > 0 && height > 0) {
-                        mSurface = RefCnt.move(mSurface, GraniteSurface.makeRenderTarget(
-                                Core.requireUiRecordingContext(),
-                                ImageInfo.make(width, height,
-                                        ColorInfo.CT_RGBA_8888, ColorInfo.AT_PREMUL,
-                                        ColorSpaces.SRGB),
-                                false,
-                                Engine.SurfaceOrigin.kUpperLeft,
-                                null
-                        ));
-                    }
-                }
-                if (mSurface != null && width > 0 && height > 0) {
-                    //mSurface.getCanvas().clear(0);
-                    return new ArcCanvas(mSurface.getCanvas());
-                }
-                return null;
-            }
-        }
-
-        @Override
         protected void endDrawLocked(@Nonnull Canvas canvas) {
             canvas.restoreToCount(1);
-            Recording task = Core.requireUiRecordingContext().snap();
+            Recording task = Arch.requireUiRecordingContext().snap();
             synchronized (mRenderLock) {
+                // publish the surface this frame was drawn into
+                if (mPublishedSurface != mSurface) {
+                    mPublishedSurface = RefCnt.move(mPublishedSurface, RefCnt.create(mSurface));
+                }
                 if (mLastFrameTask != null) {
                     mLastFrameTask.close();
                 }
                 mLastFrameTask = task;
-                try {
-                    mRenderLock.wait();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+                while (mLastFrameTask == task && mRunning && minecraft.isRunning()) {
+                    try {
+                        mRenderLock.wait(50);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
                 }
                 if (mLastFrameTask != null) {
                     mLastFrameTask.close();
                 }
                 mLastFrameTask = null;
             }
-            var context = Core.requireUiRecordingContext();
+            var context = Arch.requireUiRecordingContext();
             if (System.nanoTime() - mLastPurgeNanos >= 20_000_000_000L) {
                 mLastPurgeNanos = System.nanoTime();
                 context.performDeferredCleanup(120_000);
@@ -1378,8 +1483,8 @@ public abstract class UIManager implements LifecycleOwner {
         @SharedPtr
         private ImageProxy getLayer() {
             synchronized (mRenderLock) {
-                if (mSurface != null) {
-                    return RefCnt.create(mSurface.getBackingTarget());
+                if (mPublishedSurface instanceof GraniteSurface surface) {
+                    return RefCnt.create(surface.getBackingTarget());
                 } else {
                     return null;
                 }
@@ -1399,8 +1504,8 @@ public abstract class UIManager implements LifecycleOwner {
             @SharedPtr
             ImageProxy layer;
             synchronized (mRenderLock) {
-                if (mSurface != null) {
-                    layer = RefCnt.create(mSurface.getBackingTarget());
+                if (mPublishedSurface instanceof GraniteSurface surface) {
+                    layer = RefCnt.create(surface.getBackingTarget());
                 } else {
                     layer = null;
                 }
@@ -1464,10 +1569,15 @@ public abstract class UIManager implements LifecycleOwner {
             return false;
         }
 
-        @MainThread
+        @Override
         protected void applyPointerIcon(int pointerType) {
-            minecraft.schedule(() -> glfwSetCursor(minecraft.getWindow().handle(),
-                    PointerIcon.getSystemIcon(pointerType).getHandle()));
+            // the game owns the SDL cursors since 26.3, select one of its cursor types
+            final CursorType cursor = switch (pointerType) {
+                case PointerIcon.TYPE_HAND -> CursorTypes.POINTING_HAND;
+                case PointerIcon.TYPE_TEXT -> CursorTypes.IBEAM;
+                default -> CursorTypes.ARROW;
+            };
+            minecraft.schedule(() -> minecraft.getWindow().selectCursor(cursor));
         }
 
         @Override
@@ -1498,6 +1608,79 @@ public abstract class UIManager implements LifecycleOwner {
 
             mContextMenuHelper = helper;
             return helper != null;
+        }
+    }
+
+    /**
+     * The game window as seen by the view root. ModernUI 3.14 hosts a ViewRoot on a Stage,
+     * which supplies the surface to draw into and composites the result. Here the game is
+     * the compositor: it pulls the last frame of the root on every render, see render().
+     */
+    protected class StageImpl implements Stage {
+
+        @Override
+        public int getWidth() {
+            return mStageWidth;
+        }
+
+        @Override
+        public int getHeight() {
+            return mStageHeight;
+        }
+
+        @Override
+        public void postComposition() {
+            // the game renders continuously and picks up the latest frame
+        }
+
+        @Override
+        public void markForComposition() {
+        }
+
+        @Nullable
+        @SharedPtr
+        @Override
+        public Surface createSurface(@Nonnull ImageInfo info) {
+            if (info.width() <= 0 || info.height() <= 0) {
+                return null;
+            }
+            return GraniteSurface.makeRenderTarget(
+                    Arch.requireUiRecordingContext(),
+                    info,
+                    false,
+                    Engine.SurfaceOrigin.kUpperLeft,
+                    null
+            );
+        }
+
+        @Override
+        public void doRemoveView(ViewRoot root) {
+        }
+
+        /**
+         * No window, the game drives text input itself and delivers the characters to
+         * onCharTyped(), so the framework must not start or stop SDL text input on its own.
+         */
+        @Override
+        public long getWindow() {
+            return MemoryUtil.NULL;
+        }
+
+        // popup windows are children of the decor, see ModernUIClient.getSystemService()
+
+        @Override
+        public void addView(@Nonnull View view, @Nonnull ViewGroup.LayoutParams params) {
+            mDecor.addView(view, params);
+        }
+
+        @Override
+        public void updateViewLayout(@Nonnull View view, @Nonnull ViewGroup.LayoutParams params) {
+            mDecor.updateViewLayout(view, params);
+        }
+
+        @Override
+        public void removeView(@Nonnull View view) {
+            mDecor.removeView(view);
         }
     }
 

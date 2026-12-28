@@ -19,7 +19,7 @@
 package icyllis.modernui.mc.ui;
 
 import icyllis.modernui.R;
-import icyllis.modernui.annotation.NonNull;
+import javax.annotation.Nonnull;
 import icyllis.modernui.annotation.Size;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.graphics.Canvas;
@@ -151,8 +151,8 @@ public class FourColorPicker extends RelativeLayout {
         setLongClickable(true);
     }
 
-    @NonNull
-    private EditText createField(int index, @NonNull List<? extends String> colors) {
+    @Nonnull
+    private EditText createField(int index, @Nonnull List<? extends String> colors) {
         var field = new EditText(getContext(), null, R.attr.editTextOutlinedStyle);
         Typeface monoFont = Typeface.getSystemFont("JetBrains Mono Medium");
         if (monoFont != Typeface.SANS_SERIF) {
@@ -167,11 +167,11 @@ public class FourColorPicker extends RelativeLayout {
         return field;
     }
 
-    public void setColors(@NonNull @Size(4) String[] colors) {
+    public void setColors(@Nonnull @Size(4) String[] colors) {
         setColors(Arrays.asList(colors));
     }
 
-    public void setColors(@NonNull @Size(4) List<? extends String> colors) {
+    public void setColors(@Nonnull @Size(4) List<? extends String> colors) {
         for (int i = 0; i < mColorFields.length; i++) {
             mColorFields[i].setText(colors.get(i));
         }
@@ -197,7 +197,7 @@ public class FourColorPicker extends RelativeLayout {
     }
 
     @Override
-    protected void onDraw(@NonNull Canvas canvas) {
+    protected void onDraw(@Nonnull Canvas canvas) {
         super.onDraw(canvas);
 
         var paint = Paint.obtain();
@@ -250,7 +250,7 @@ public class FourColorPicker extends RelativeLayout {
     }
 
     @Override
-    protected void onCreateContextMenu(@NonNull ContextMenu menu) {
+    protected void onCreateContextMenu(@Nonnull ContextMenu menu) {
         super.onCreateContextMenu(menu);
         PreferencesFragment.addResetToDefaultMenuItem(menu)
                 .setOnMenuItemClickListener(item -> {

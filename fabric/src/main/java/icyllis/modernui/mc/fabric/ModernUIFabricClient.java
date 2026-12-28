@@ -18,6 +18,7 @@
 
 package icyllis.modernui.mc.fabric;
 
+import icyllis.modernui.system.Arch;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -25,7 +26,7 @@ import fuzs.forgeconfigapiport.fabric.api.v5.ConfigRegistry;
 import fuzs.forgeconfigapiport.fabric.api.v5.ModConfigEvents;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.core.Core;
-import icyllis.modernui.core.Handler;
+import icyllis.modernui.system.Handler;
 import icyllis.modernui.graphics.Image;
 import icyllis.modernui.mc.*;
 import icyllis.modernui.mc.mixin.AccessOptions;
@@ -80,14 +81,14 @@ public class ModernUIFabricClient extends ModernUIClient implements ClientModIni
                 ModernUIMod.location("keybind"));
         UIManagerFabric.OPEN_CENTER_KEY = new KeyMapping(
                 "key.modernui.openCenter",
-                InputConstants.Type.KEYSYM, InputConstants.KEY_K, UIManagerFabric.KEYBIND_CATEGORY);
+                InputConstants.Type.KEYBOARD, InputConstants.KEY_K, UIManagerFabric.KEYBIND_CATEGORY);
         KeyMappingHelper.registerKeyMapping(UIManagerFabric.OPEN_CENTER_KEY);
 
         Image.setLegacyFactory(ImageStore.getInstance());
         var resourceLoader = ResourceLoader.get(PackType.CLIENT_RESOURCES);
         resourceLoader.registerReloadListener(ModernUIMod.location("resources"), ResourcesStore.getInstance());
         resourceLoader.registerReloadListener(ModernUIMod.location("client"), (ResourceManagerReloadListener) manager -> {
-            Handler handler = Core.getUiHandlerAsync();
+            Handler handler = Arch.getUiHandlerAsync();
             // FML may throw ex, so it can be null
             if (handler != null) {
                 // Call in lambda, not in creating the lambda

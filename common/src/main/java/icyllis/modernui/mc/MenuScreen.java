@@ -76,7 +76,6 @@ public class MenuScreen<T extends @NonNull AbstractContainerMenu>
 
     @Override
     public void extractRenderState(@Nonnull GuiGraphicsExtractor gr, int mouseX, int mouseY, float deltaTick) {
-        mHost.render(gr, mouseX, mouseY, deltaTick);
         super.extractRenderState(gr, mouseX, mouseY, deltaTick);
     }
 
@@ -173,7 +172,7 @@ public class MenuScreen<T extends @NonNull AbstractContainerMenu>
             }
         }
 
-        mHost.onKeyPress(event.key(), event.scancode(), event.modifiers());
+        mHost.onKeyPress(event.key(), event.keycode(), event.modifiers());
         return false;
     }
 
@@ -182,7 +181,7 @@ public class MenuScreen<T extends @NonNull AbstractContainerMenu>
         if (getFocused() != null && getFocused().keyReleased(event)) {
             return true;
         }
-        mHost.onKeyRelease(event.key(), event.scancode(), event.modifiers());
+        mHost.onKeyRelease(event.key(), event.keycode(), event.modifiers());
         return false;
     }
 

@@ -18,10 +18,11 @@
 
 package icyllis.modernui.mc.ui;
 
+import icyllis.modernui.system.Arch;
 import icyllis.arc3d.engine.Engine;
 import icyllis.modernui.R;
-import icyllis.modernui.annotation.NonNull;
-import icyllis.modernui.annotation.Nullable;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import icyllis.modernui.core.Clipboard;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.core.Core;
@@ -99,7 +100,7 @@ public class AdvancedOptionsFragment extends Fragment {
     }
 
     @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+    public View onCreateView(@Nonnull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable DataSet savedInstanceState) {
         var context = requireContext();
         var sv = new ClampingScrollView(context);
@@ -270,13 +271,13 @@ public class AdvancedOptionsFragment extends Fragment {
                 var button = createDebugButton(context, "Purge GPU resources on immediate context");
                 button.setOnClickListener((__) ->
                         Core.executeOnMainThread(() ->
-                                Core.requireImmediateContext().freeGpuResources()));
+                                Arch.requireImmediateContext().freeGpuResources()));
                 category.addView(button);
             }
             {
                 var button = createDebugButton(context, "Purge GPU resources on UI recording context");
                 button.setOnClickListener((__) ->
-                        Core.requireUiRecordingContext().freeGpuResources());
+                        Arch.requireUiRecordingContext().freeGpuResources());
                 category.addView(button);
             }
             {
@@ -336,7 +337,7 @@ public class AdvancedOptionsFragment extends Fragment {
                             Rendering pipeline: Arc3D Granite (%s)
                             Shader compiler: Arc3D Shader Compiler
                             Arc3D version: %s""",
-                    switch (Core.requireUiRecordingContext().getBackend()) {
+                    switch (Arch.requireUiRecordingContext().getBackend()) {
                         case Engine.BackendApi.kOpenGL -> "OpenGL";
                         case Engine.BackendApi.kVulkan -> "Vulkan";
                         default -> "Unknown";
@@ -397,7 +398,7 @@ public class AdvancedOptionsFragment extends Fragment {
             if (monoFont != null) {
                 tv.setTypeface(monoFont);
             }
-            var caps = Core.requireUiRecordingContext().getCaps();
+            var caps = Arch.requireUiRecordingContext().getCaps();
             StringBuilder sb = new StringBuilder(caps.getClass().getSimpleName() + ":\n");
             caps.dump(sb, /*includeFormatTable*/false);
             tv.setText(sb);
@@ -422,7 +423,7 @@ public class AdvancedOptionsFragment extends Fragment {
         }
         if (mMainGPUResourceDump != null) {
             Core.executeOnMainThread(() -> {
-                var content = Core.requireImmediateContext();
+                var content = Arch.requireImmediateContext();
                 var s = "GPU Resource Cache (Immediate Context):\n" +
                         String.format("Current budgeted resource bytes: %s (%s bytes)",
                                 TextUtils.binaryCompact(content.getCurrentBudgetedBytes()),
@@ -439,7 +440,7 @@ public class AdvancedOptionsFragment extends Fragment {
             });
         }
         if (mUIGPUResourceDump != null) {
-            var content = Core.requireUiRecordingContext();
+            var content = Arch.requireUiRecordingContext();
             var s = "GPU Resource Cache (UI Recording Context):\n" +
                     String.format("Current budgeted resource bytes: %s (%s bytes)",
                             TextUtils.binaryCompact(content.getCurrentBudgetedBytes()),
@@ -456,7 +457,7 @@ public class AdvancedOptionsFragment extends Fragment {
         }
         if (mPSOStatsDump != null) {
             mPSOStatsDump.setText(
-                    Core.requireUiRecordingContext()
+                    Arch.requireUiRecordingContext()
                             .getDeviceBoundCache()
                             .getStats()
                             .toString()

@@ -18,6 +18,7 @@
 
 package icyllis.modernui.mc.text;
 
+import icyllis.modernui.system.Arch;
 import com.google.gson.JsonParseException;
 import com.mojang.blaze3d.font.GlyphInfo;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -233,7 +234,7 @@ public class BitmapFont implements Font, AutoCloseable {
         }
         mTexture = new DynamicTexture(mName::toString, nativeImage); // transfer ownership
         Minecraft.getInstance().getTextureManager().register(mTextureName, mTexture);
-        /*ImmediateContext context = Core.requireImmediateContext();
+        /*ImmediateContext context = Arch.requireImmediateContext();
         ImageDesc desc = context.getCaps().getDefaultColorImageDesc(
                 Engine.ImageType.k2D,
                 mBitmap.getColorType(),
@@ -280,9 +281,9 @@ public class BitmapFont implements Font, AutoCloseable {
                         "nothingToDraw: {}, fitsInAtlas: {}, dedicatedTexture: {}",
                 index, mName, getAscent(), getDescent(), mGlyphs.size(),
                 nothingToDraw(), fitsInAtlas(), mTexture);
-        /*if (path != null && mTexture != null && Core.isOnRenderThread()) {
+        /*if (path != null && mTexture != null && Arch.isOnRenderThread()) {
             ModernFontAtlas.dumpAtlas(
-                    (GLCaps) Core.requireImmediateContext().getCaps(),
+                    (GLCaps) Arch.requireImmediateContext().getCaps(),
                     mTexture,
                     Bitmap.Format.RGBA_8888,
                     path);

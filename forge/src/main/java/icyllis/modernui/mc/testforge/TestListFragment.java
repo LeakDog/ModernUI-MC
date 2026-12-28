@@ -18,7 +18,7 @@
 
 package icyllis.modernui.mc.testforge;
 
-import icyllis.modernui.annotation.NonNull;
+import javax.annotation.Nonnull;
 import icyllis.modernui.fragment.Fragment;
 import icyllis.modernui.graphics.Canvas;
 import icyllis.modernui.graphics.Paint;
@@ -34,7 +34,7 @@ public class TestListFragment extends Fragment {
 
     @Nullable
     @Override
-    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
+    public View onCreateView(@Nonnull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable DataSet savedInstanceState) {
         ListView listView = new ListView(getContext());
         listView.setAdapter(new ArrayAdapter<>(getContext(), new String[]{

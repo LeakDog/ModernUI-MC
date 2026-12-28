@@ -73,6 +73,7 @@ If you have any questions, feel free to join our [Discord](https://discord.gg/km
 ### Compatibility Matrix
 | Minecraft version | Status     | Latest Modern UI version | Mod loaders             | Rendering backend       |
 |-------------------|------------|--------------------------|-------------------------|-------------------------|
+| 26.3              | Local port | 3.14.0.1-SNAPSHOT        | NeoForge, Forge, Fabric | OpenGL, vanilla Vulkan  |
 | 26.1~26.1.2       | ✅ Mainline | 🟢 3.13.0.5              | NeoForge, Forge, Fabric | OpenGL 3.3+, Vulkan 1.1 |
 | 1.21.6~1.21.8     | ⚠️ Legacy  | 🟢 3.13.0.3              | NeoForge, Forge, Fabric | OpenGL 3.3+             |
 | 1.21.4            | ⚫ EOL      | 🔵 3.12.0.3              | NeoForge, Forge, Fabric | OpenGL 3.3+             |
@@ -228,10 +229,17 @@ dependencies {
 }
 ```
 #### Building Modern UI for Minecraft
-**Modern UI for Minecraft** requires the latest [ModernUI](https://github.com/BloCamLimb/ModernUI) codebase to build.
-You should clone `ModernUI` into the same parent directory of `ModernUI-MC` and ensure they're up-to-date.
-Checkout `ModernUI/master` branch or a stable branch.  
-You can also cherry-pick a stable version of Modern UI for Minecraft and build from maven.
+The Minecraft 26.3 port is based on
+[GahahaWang's 26.3 port](https://github.com/GahahaWang/ModernUI-MC-26.3/tree/58c62323320bc7bb5ca4dded62f85ce422ef3795).
+Use JDK 25. Build `modernui-core` and `modernui-base` from
+[ModernUI commit `d3bff4da`](https://github.com/BloCamLimb/ModernUI/commit/d3bff4da25c92369f9f3d82d2fcbad155dbab291).
+In that checkout, use `git apply` with [`gradle/modernui-3.14-minecraft.patch`](gradle/modernui-3.14-minecraft.patch)
+from this repository. It enables unsigned local builds and adapts clipboard and text input to Minecraft's SDL window.
+Run `./gradlew :modernui-base:publishToMavenLocal :modernui-core:publishToMavenLocal` in ModernUI,
+then `./gradlew build` in ModernUI-MC. On Windows, use `gradlew.bat`.
+The `*-universal.jar` files are written to `fabric/build/libs`, `forge/build/libs`, and `neoforge/build/libs`.
+The Fabric JAR also requires Fabric API and Forge Config API Port for Minecraft 26.3.
+Minecraft 26.3 uses its built-in Vulkan backend; the old integration with the separate VulkanMod is unavailable.
 
 When you build ModernUI-MC, the universal jar will contain not only ModernUI-MC itself, but also shadow the
 ModernUI framework and extensions (except Kotlin extensions), as well as additional assets and runtime.

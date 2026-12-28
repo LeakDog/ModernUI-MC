@@ -22,11 +22,11 @@ import com.ibm.icu.text.BreakIterator;
 import icyllis.modernui.core.UndoManager;
 import icyllis.modernui.core.UndoOwner;
 import icyllis.modernui.mc.*;
-import icyllis.modernui.text.method.WordIterator;
+import icyllis.modernui.text.WordIterator;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.util.Util;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLKeycode;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
@@ -208,12 +208,13 @@ public abstract class MixinEditBox implements IModernEditBox {
             ),
             cancellable = true)
     public void onKeyPressed(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
-        int i = event.key();
-        if (i == GLFW.GLFW_KEY_Z || i == GLFW.GLFW_KEY_Y) {
+        // layout-aware SDL keycode, the same key vanilla's isSelectAll() compares against
+        int i = event.shortcutKey();
+        if (i == SDLKeycode.SDLK_Z || i == SDLKeycode.SDLK_Y) {
             if (event.hasControlDownWithQuirk() && !event.hasAltDown()) {
                 if (!event.hasShiftDown()) {
                     UndoOwner[] owners = {modernUI_MC$undoOwner()};
-                    if (i == GLFW.GLFW_KEY_Z) {
+                    if (i == SDLKeycode.SDLK_Z) {
                         // CTRL+Z
                         if (modernUI_MC$undoManager.countUndos(owners) > 0) {
                             modernUI_MC$undoManager.undo(owners, 1);
@@ -223,7 +224,7 @@ public abstract class MixinEditBox implements IModernEditBox {
                         // CTRL+Y
                         cir.setReturnValue(true);
                     }
-                } else if (i == GLFW.GLFW_KEY_Z) {
+                } else if (i == SDLKeycode.SDLK_Z) {
                     UndoOwner[] owners = {modernUI_MC$undoOwner()};
                     if (modernUI_MC$tryRedo(owners)) {
                         // CTRL+SHIFT+Z

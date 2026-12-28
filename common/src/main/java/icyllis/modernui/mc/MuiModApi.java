@@ -18,9 +18,10 @@
 
 package icyllis.modernui.mc;
 
+import icyllis.modernui.system.Arch;
 import com.mojang.blaze3d.platform.Window;
-import com.mojang.blaze3d.systems.GpuDevice;
-import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import icyllis.modernui.ModernUI;
 import icyllis.modernui.annotation.MainThread;
 import icyllis.modernui.annotation.RenderThread;
@@ -30,7 +31,7 @@ import icyllis.modernui.graphics.MathUtil;
 import icyllis.modernui.graphics.text.CharSequenceIterator;
 import icyllis.modernui.graphics.text.GraphemeBreak;
 import icyllis.modernui.mc.mixin.MixinChatFormatting;
-import icyllis.modernui.resources.ResourcesLoader;
+import icyllis.modernui.resources.AssetPack;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
@@ -131,7 +132,9 @@ public abstract class MuiModApi {
     public interface OnPreKeyInputListener {
 
         /**
-         * Called when {@link org.lwjgl.glfw.GLFWKeyCallbackI} invoked.
+         * Called when the game receives a key event, before it is dispatched. Since 26.3
+         * this is SDL input: the window is an SDL_Window, the event carries an SDL scancode
+         * as its key and an SDL keycode.
          */
         void onPreKeyInput(long window, int action, KeyEvent event);
     }
@@ -143,28 +146,28 @@ public abstract class MuiModApi {
     public interface OnUpdateLoaderListener {
 
         /**
-         * Called during resource reloading to register or update a {@link ResourcesLoader}
+         * Called during resource reloading to register or update an {@link AssetPack}
          * within the ModernUI {@link icyllis.modernui.resources.Resources} system.
+         * Since ModernUI 3.14 an asset pack takes the place of the former ResourcesLoader.
          *
          * <p>This method is invoked from a background worker thread. To optimize performance,
-         * developers should inspect the {@code oldLoader} to determine if the required
-         * resource providers are already present. If they are absent, the new providers
-         * and loader should be instantiated on the current thread. Otherwise, simply
-         * returns the {@code oldLoader}.</p>
+         * developers should inspect the {@code oldPack} to determine if the required
+         * resources are already present. If they are absent, the new pack should be
+         * built on the current thread. Otherwise, simply returns the {@code oldPack}.</p>
          *
-         * <p>Use {@link icyllis.modernui.resources.ResourcesBuilder} to build providers
-         * if needed.</p>
+         * <p>Use {@link icyllis.modernui.resources.ResourcesBuilder#build} to build
+         * a pack if needed.</p>
          *
-         * @param oldLoader       the currently registered loader that is about to be replaced,
-         *                        or {@code null} if no loader was previously registered.
+         * @param oldPack         the currently registered pack that is about to be replaced,
+         *                        or {@code null} if no pack was previously registered.
          * @param resourceManager the active resource manager providing access to the Minecraft
          *                        resources system.
-         * @return the new {@link ResourcesLoader} instance to be registered, or {@code null}
-         * to de-register the {@code oldLoader} without providing a replacement.
+         * @return the new {@link AssetPack} to be registered, or {@code null}
+         * to de-register the {@code oldPack} without providing a replacement.
          */
         @Nullable
-        ResourcesLoader onUpdateLoader(@Nullable ResourcesLoader oldLoader,
-                                       @Nonnull ResourceManager resourceManager);
+        AssetPack onUpdateLoader(@Nullable AssetPack oldPack,
+                                 @Nonnull ResourceManager resourceManager);
     }
 
     /**
@@ -372,13 +375,13 @@ public abstract class MuiModApi {
 
     /**
      * Post a runnable to be executed asynchronously (no barrier) on UI thread.
-     * This method is equivalent to calling {@link Core#getUiHandlerAsync()},
-     * but {@link Core} is not a public API.
+     * This method is equivalent to calling {@link Arch#getUiHandlerAsync()},
+     * but {@link Arch} is not a public API.
      *
      * @param r the Runnable that will be executed
      */
     public static void postToUiThread(@Nonnull Runnable r) {
-        Core.getUiHandlerAsync().post(r);
+        Arch.getUiHandlerAsync().post(r);
     }
 
     public static int calcGuiScales() {
@@ -433,8 +436,12 @@ public abstract class MuiModApi {
 
     static {
         for (ChatFormatting f : ChatFormatting.values()) {
-            FORMATTING_TABLE[f.getChar()] = f;
-            FORMATTING_TABLE[Character.toUpperCase(f.getChar())] = f;
+            String codeString = f.toString();
+            if (codeString.length() >= 2) {
+                char code = codeString.charAt(1);
+                FORMATTING_TABLE[code] = f;
+                FORMATTING_TABLE[Character.toUpperCase(code)] = f;
+            }
         }
     }
 
@@ -484,7 +491,7 @@ public abstract class MuiModApi {
     public abstract RenderType createRenderType(String name, RenderSetup allState);
 
     /*
-     * Registers a callback to be called when {@link org.lwjgl.glfw.GLFWScrollCallback} is called.
+     * Registers a callback for mouse scrolling.
      *
      * @param listener the listener to register
      * @see OnScrollListener
